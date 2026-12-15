@@ -22,6 +22,8 @@
     private static let started = Int(ProcessInfo.processInfo.systemUptime * 1000)
     private static var window: BrowserWindow { AppDelegate.shared.windows.last! }
     private static var pane: PaneController { window.activePane! }
+    /// Also works while another app is in front.
+    private static var front: NSWindow? { NSApp.keyWindow ?? window.window }
 
     private static func run(_ lines: ArraySlice<String>) {
       guard let line = lines.first else { return }
@@ -68,8 +70,14 @@
         let l = pane.model.listing!
         print("SIZES \((0..<l.count).compactMap { l[$0] }.filter { $0.kind == 1 }.map { "\($0.name)=\(Format.size($0.knownSize))" })")
       case "editing":
-        let t = NSApp.keyWindow?.firstResponder as? NSTextView
+        let t = front?.firstResponder as? NSTextView
         print("EDITING \(t?.string ?? "-") selected=\(t?.selectedRange() ?? NSRange())")
+      case "menu":
+        func titles(_ m: NSMenu) -> [String] { m.items.map { $0.isSeparatorItem ? "|" : $0.title + ($0.submenu.map { "\(titles($0))" } ?? "") } }
+        print("MENU \(titles(pane.contextMenu()))")
+      case "board":
+        print("BOARD \((Cargo.board.pasteboardItems ?? []).map { i in i.types.map { "\($0.rawValue)=\($0 == .fileURL || $0 == .string ? i.string(forType: $0)! : "\(i.data(forType: $0)!.count) bytes")" } })")
+      case "putback": FileOps.shared.putBack(pane.selection.map(\.url))
       case "click": window.sidebar.click(arg)
       case "sidebar": print("SIDEBAR \(window.sidebar.titles)")
       case "policy": print("POLICY \(NSApp.activationPolicy() == .accessory ? "no Dock icon" : "Dock icon") active=\(NSApp.isActive) menubar=\(NSWorkspace.shared.menuBarOwningApplication?.localizedName ?? "-")")
@@ -104,10 +112,10 @@
         let chars: [UInt16: Int] = [123: NSLeftArrowFunctionKey, 124: NSRightArrowFunctionKey, 125: NSDownArrowFunctionKey, 126: NSUpArrowFunctionKey, 36: 13, 48: 9, 49: 32, 53: 27]
         let s = String(UnicodeScalar(UInt32(chars[code]!))!)
         for type in [NSEvent.EventType.keyDown, .keyUp] {
-          let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: NSApp.keyWindow?.windowNumber ?? 0, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: code)!
-          NSApp.sendEvent(e)
+          let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front?.windowNumber ?? 0, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: code)!
+          front?.sendEvent(e)
         }
-      case "type": (NSApp.keyWindow?.firstResponder as? NSTextView)?.insertText(arg, replacementRange: NSRange(location: NSNotFound, length: 0))
+      case "type": (front?.firstResponder as? NSTextView)?.insertText(arg, replacementRange: NSRange(location: NSNotFound, length: 0))
       case "state":
         print("STATE \(pane.model.place.title) items=\(pane.model.listing?.count ?? -1) selected=\(pane.selection.map(\.name)) back=\(pane.canGoBack) error=\(pane.model.error?.message ?? "-") undo=\(FileOps.shared.undo.undoMenuItemTitle) first=\(pane.model.listing?[0]?.name ?? "-") focus=\((NSApp.keyWindow?.firstResponder).map { String(describing: type(of: $0)) } ?? "-") mode=\(pane.mode) message=\(pane.model.place)")
       case "shot": shot(arg)

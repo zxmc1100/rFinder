@@ -2,7 +2,7 @@
 # Builds build/rFinder.app.
 #   ./build.sh install   also copies it to /Applications
 #   ./build.sh dev       adds the scripted test hooks (build/dev/rFinder.app)
-#   ./build.sh release   makes build/rFinder-VERSION.zip, signed ad hoc so that it carries nobody's name
+#   ./build.sh release   makes build/rFinder-VERSION.zip, signed with the release key
 set -euo pipefail
 cd "$(dirname "$0")"
 app=build/rFinder.app
@@ -22,17 +22,21 @@ cp app/Info.plist "$app/Contents/Info.plist"
 # one can't share theirs. Tests also keep their own settings this way.
 case "${1:-}" in release) ;; dev) suffix=dev ;; *) suffix=local ;; esac
 [[ -z "${suffix:-}" ]] || plutil -replace CFBundleIdentifier -string "io.github.zxmc1100.rFinder.$suffix" "$app/Contents/Info.plist"
-xcrun actool app/Assets.xcassets --compile "$res" --platform macosx --minimum-deployment-target 26.0 \
-  --accent-color AccentColor --output-partial-info-plist build/partial.plist >/dev/null
-if [[ ! -f build/AppIcon.icns || scripts/icon.swift -nt build/AppIcon.icns ]]; then
-  xcrun swift scripts/icon.swift build/AppIcon.iconset
-  iconutil -c icns build/AppIcon.iconset -o build/AppIcon.icns
-fi
-cp build/AppIcon.icns LICENSE THIRD-PARTY-LICENSES.txt "$res/"
+xcrun actool app/Assets.xcassets app/AppIcon.icon --compile "$res" --platform macosx --minimum-deployment-target 26.0 \
+  --app-icon AppIcon --accent-color AccentColor --output-partial-info-plist build/partial.plist >/dev/null
+cp LICENSE THIRD-PARTY-LICENSES.txt "$res/"
 # A real identity keeps macOS folder permissions across rebuilds; ad-hoc signing asks again every time.
-identity=
-[[ "${1:-}" == release ]] || identity=$(security find-identity -v -p codesigning | awk 'NR==1 && /\)/ {print $2}')
-codesign --force --sign "${identity:--}" "$app"
+# Releases use a key of their own, which names nobody. It must stay the same: macOS drops the permissions people gave
+# rFinder when it changes.
+if [[ "${1:-}" == release ]]; then
+  keychain="$HOME/Library/Keychains/rfinder-release.keychain-db"
+  security unlock-keychain -p "$(security find-generic-password -s rfinder-release -w)" "$keychain"
+  identity=$(security find-identity -p codesigning "$keychain" | awk '/"rFinder"/ {print $2; exit}')
+  codesign --force --keychain "$keychain" --sign "${identity:?no release key}" "$app"
+else
+  identity=$(security find-identity -v -p codesigning | awk 'NR==1 && /\)/ {print $2}')
+  codesign --force --sign "${identity:--}" "$app"
+fi
 echo "Built $app"
 if [[ "${1:-}" == install ]]; then
   ditto "$app" /Applications/rFinder.app

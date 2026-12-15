@@ -14,7 +14,7 @@ Needs an Apple silicon Mac with macOS 26 or later. So far it has only been teste
 
 **The first time you open it, macOS blocks it**, because the app is not notarized by Apple. Go to System Settings › Privacy & Security, scroll down and click **Open Anyway**.
 
-rFinder then asks for **Full Disk Access**. Without it macOS asks folder by folder, the Trash can't be listed, and protected folders show no size. Quit and reopen rFinder after allowing it. macOS may ask for these permissions again after an update.
+rFinder then asks for **Full Disk Access**. Without it macOS asks folder by folder, the Trash can't be listed, and protected folders show no size. Quit and reopen rFinder after allowing it. All releases since 0.1.3 are signed with the same key, so macOS should keep the permission after an update. If the switch is on and rFinder still asks, remove rFinder from the list with **–** and add it again with **+**.
 
 The sidebar starts as a copy of Finder's favorites, and its locations follow Finder's.
 
@@ -69,6 +69,7 @@ Finder shows its first rows well before it is idle. rFinder's own time from clic
 - View and sort settings are global, not remembered per folder.
 - No Shared or Network entry in the sidebar. AirDrop opens Finder's AirDrop window.
 - Recents and tags come from Spotlight, so folders excluded there don't show up.
+- The Trash shows this Mac, external disks and iCloud, but not what OneDrive, Google Drive and similar services deleted. For items deleted from iCloud, Put Back asks where to.
 - Password-protected archives can't be opened, and archives are read-only.
 - Folder sizes are skipped on network disks and for folders that are only in iCloud.
 - The accent is rust only while System Settings › Appearance uses the Multicolour accent (the default); folders and selections are always rust.

@@ -61,3 +61,4 @@ void rf_index_touch(const char *dir);
 char *rf_rules_plan(const char *folder, const char *rules, int64_t settle);
 char *rf_rename_plan(const char *names, const char *mode);
 char *rf_rename_apply(const char *pairs, bool dry_run);
+char *rf_trash_origins(const char *store);

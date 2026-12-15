@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 extension NSColor {
   /// The one visual difference from Finder. Controls get it through the asset catalog's accent colour.
   static let rust = NSColor(srgbRed: 0xE8 / 255, green: 0x6A / 255, blue: 0x2C / 255, alpha: 1)
+  static let selectedRust = NSColor(srgbRed: 0xBF / 255, green: 0x4A / 255, blue: 0x12 / 255, alpha: 1)
 }
 
 /// System icons, with every blue folder turned rust.
@@ -39,12 +40,24 @@ enum Icons {
       ? cached(path) { NSWorkspace.shared.icon(forFile: path) } : standardFolder(path)
   }
 
+  /// The icon as a file of its own, for the clipboard.
+  static func icns(_ item: Item) -> Data? {
+    var box = NSRect(x: 0, y: 0, width: 256, height: 256)
+    let data = NSMutableData()
+    guard let image = icon(item).cgImage(forProposedRect: &box, context: nil, hints: nil),
+      let out = CGImageDestinationCreateWithData(data, "com.apple.icns" as CFString, 1, nil)
+    else { return nil }
+    CGImageDestinationAddImage(out, image, nil)
+    return CGImageDestinationFinalize(out) ? data as Data : nil
+  }
+
   private static func byType(_ ext: String) -> NSImage {
     cached("." + ext) { NSWorkspace.shared.icon(for: UTType(filenameExtension: ext) ?? .data) }
   }
 
   /// Home, Downloads, Applications… carry an emblem; it exists only for a few known paths.
   private static func standardFolder(_ path: String) -> NSImage {
+    if path == Trash.home, let trash = NSImage(named: NSImage.trashEmptyName) { return trash }
     let parent = (path as NSString).deletingLastPathComponent
     guard parent == "/" || parent == "/Users" || parent == NSHomeDirectory() || path == "/Applications/Utilities" else { return folder }
     return cached(path) { tinted(NSWorkspace.shared.icon(forFile: path)) }

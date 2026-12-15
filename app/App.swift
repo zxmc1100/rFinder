@@ -21,6 +21,9 @@ enum Access {
     return file >= 0
   }()
 
+  /// macOS ties the switch to the signature it saw, so it can be on and still not count for this version.
+  static let help = "Turn it on for rFinder, then reopen rFinder. If it is already on, remove rFinder from the list with – and add it again with +."
+
   static func openSettings() {
     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
   }

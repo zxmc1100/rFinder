@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 struct EngineError: Error, Decodable {
   var code: Int32 = 0
   var message: String
-  var needsAccess: Bool { code == EPERM || code == EACCES }
+  var needsAccess: Bool { (code == EPERM || code == EACCES) && !Access.full }
 }
 
 /// Calls into the Rust engine (engine/src/ffi.rs).
@@ -209,7 +209,15 @@ final class Listing: @unchecked Sendable {
     let handle: OpaquePointer?
     var archive: URL?
     switch place {
-    case .folder(let u): handle = rf_list(u.path, &error)
+    case .folder(let u):
+      let own = rf_list(u.path, &error)
+      let elsewhere = own != nil && u.path == Trash.home ? Trash.items(Trash.others) : []
+      if elsewhere.isEmpty {
+        handle = own
+      } else {
+        rf_listing_free(own)
+        handle = rf_list_paths(Engine.json(Trash.items([u.path]) + elsewhere))
+      }
     case .archive(let u, let inner):
       archive = u
       handle = rf_list_archive(u.path, inner, &error)

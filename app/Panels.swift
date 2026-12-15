@@ -495,7 +495,7 @@ struct SettingsPanel: View {
         .disabled(busy)
         if let problem { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
         if !Access.full {
-          LabeledContent("The Trash, and sizes of protected folders, need Full Disk Access. If you just allowed it, quit and reopen rFinder.") { Button("Allow…", action: Access.openSettings) }
+          LabeledContent("The Trash, and sizes of protected folders, need Full Disk Access. \(Access.help)") { Button("Allow…", action: Access.openSettings) }
         }
       } footer: {
         Text("Finder keeps running for the desktop icons. Turn this off to put everything back, also before deleting rFinder. The Dock restarts each time.")

@@ -161,7 +161,8 @@ pub fn list(archive: &Path, inner: &str) -> io::Result<Listing> {
         }
     };
     let here = Path::new(inner);
-    let mut l = Listing::of(&archive.join(inner));
+    // join("") would leave a slash at the end, and nothing would find the items by their path.
+    let mut l = if inner.is_empty() { Listing::of(archive) } else { Listing::of(&archive.join(inner)) };
     for (p, &(kind, size, mtime)) in tree.iter().filter(|(p, _)| p.parent() == Some(here)) {
         let name = p.file_name().unwrap_or_default().as_bytes();
         let flags = if name.starts_with(b".") { HIDDEN } else { 0 };
@@ -389,6 +390,7 @@ mod tests {
         let file = dir.join("a.rar");
         fs::write(&file, rar5(&[("docs/hi.txt", b"hello"), ("top.txt", b"top")])).unwrap();
         assert_eq!(names(&list(&file, "").unwrap()), ["docs", "top.txt"]);
+        assert_eq!(list(&file, "").unwrap().parents, [file.to_string_lossy()]);
         let s = run(Work::Extract { archive: file, inner: vec!["docs".into()], dest: dir.clone() });
         assert_eq!(s.state, State::Done, "{:?}", s.errors);
         assert_eq!(fs::read_to_string(dir.join("docs/hi.txt")).unwrap(), "hello");

@@ -12,7 +12,7 @@ final class IconLabel: NSView {
 
   override func draw(_ dirty: NSRect) {
     guard let context = NSGraphicsContext.current?.cgContext else { return }
-    let color: NSColor = highlight == .rust ? .white : .labelColor
+    let color: NSColor = highlight == .selectedRust ? .white : .labelColor
     let string = NSAttributedString(string: text, attributes: [.font: Self.font, .foregroundColor: color])
     let width = Double(bounds.width - 10)
     let setter = CTTypesetterCreateWithAttributedString(string)
@@ -93,7 +93,7 @@ final class IconCell: NSCollectionViewItem {
   func refresh() {
     let on = isSelected || highlightState == .forSelection || highlightState == .asDropTarget
     let active = view.window?.isKeyWindow == true && view.window?.firstResponder === collectionView
-    label.highlight = on ? (active || highlightState == .asDropTarget ? .rust : .unemphasizedSelectedContentBackgroundColor) : nil
+    label.highlight = on ? (active || highlightState == .asDropTarget ? .selectedRust : .unemphasizedSelectedContentBackgroundColor) : nil
     view.effectiveAppearance.performAsCurrentDrawingAppearance {
       plate.layer?.backgroundColor = on ? NSColor.quaternaryLabelColor.cgColor : nil
     }

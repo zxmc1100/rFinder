@@ -6,6 +6,7 @@ pub mod list;
 pub mod ops;
 pub mod rename;
 pub mod rules;
+pub mod trash;
 
 #[cfg(test)]
 fn testdir(name: &str) -> std::path::PathBuf {

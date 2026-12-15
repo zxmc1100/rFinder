@@ -93,7 +93,7 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
     }
     let drive = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Mobile Documents/com~apple~CloudDocs")
     let icloud = fm.fileExists(atPath: drive.path) ? Node("iCloud Drive", .place, .folder(drive), symbol: "icloud") : nil
-    let trash = Node("Trash", .trash, .folder(URL(fileURLWithPath: NSHomeDirectory() + "/.Trash")), symbol: "trash")
+    let trash = Node("Trash", .trash, .folder(URL(fileURLWithPath: Trash.home)), symbol: "trash")
     let keys: [URLResourceKey] = [.volumeNameKey, .volumeIsInternalKey, .volumeIsLocalKey, .volumeIsEjectableKey, .volumeIsRemovableKey, .volumeIsRootFileSystemKey]
     var disks: [(path: String, isRoot: Bool, node: Node)] = []
     for url in fm.mountedVolumeURLs(includingResourceValuesForKeys: keys, options: .skipHiddenVolumes) ?? [] {
@@ -184,6 +184,7 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
     let cell = NSTableCellView()
     let text = NSTextField(labelWithString: node.title)
     text.lineBreakMode = .byTruncatingTail
+    text.allowsExpansionToolTips = true
     text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     cell.textField = text
     let stack = NSStackView(views: [text])

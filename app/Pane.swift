@@ -29,6 +29,7 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
 
   private let stack = NSStackView()
   private let scopeBar = NSStackView()
+  private let trashBar = NSStackView()
   private let scope = NSSegmentedControl(labels: ["This Mac", ""], trackingMode: .selectOne, target: nil, action: nil)
   private let content = NSView()
   private let pathBar = PathBar()
@@ -48,7 +49,7 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
   // MARK: Layout
 
   override func loadView() {
-    stack.setViews([scopeBar, content, pathBar, statusBar], in: .leading)
+    stack.setViews([scopeBar, trashBar, content, pathBar, statusBar], in: .leading)
     stack.orientation = .vertical
     stack.spacing = 0
     stack.distribution = .fill
@@ -65,6 +66,14 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
     scopeBar.addArrangedSubview(label)
     scopeBar.addArrangedSubview(scope)
     scopeBar.isHidden = true
+
+    let title = NSTextField(labelWithString: "Trash")
+    title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+    title.textColor = .secondaryLabelColor
+    trashBar.edgeInsets = NSEdgeInsets(top: 6, left: 18, bottom: 6, right: 18)
+    trashBar.setViews([title], in: .leading)
+    trashBar.setViews([NSButton(title: "Empty", target: nil, action: #selector(AppDelegate.emptyTrash))], in: .trailing)
+    trashBar.isHidden = true
 
     messageText.alignment = .center
     messageText.textColor = .secondaryLabelColor
@@ -97,7 +106,7 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
   /// Files scroll under the toolbar, but the search scope has to sit below it.
   override func viewWillLayout() {
     super.viewWillLayout()
-    let top = scopeBar.isHidden ? 0 : view.safeAreaInsets.top
+    let top = scopeBar.isHidden && trashBar.isHidden ? 0 : view.safeAreaInsets.top
     if stack.edgeInsets.top != top { stack.edgeInsets.top = top }
   }
 
@@ -207,13 +216,16 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
     if spinner.isHidden { spinner.stopAnimation(nil) } else { spinner.startAnimation(nil) }
     accessButton.isHidden = model.error?.needsAccess != true
     if let e = model.error {
-      messageText.stringValue = e.needsAccess ? "rFinder doesn’t have permission to show “\(model.place.title)”. Allow it under Full Disk Access." : "“\(model.place.title)” can’t be opened.\n\(e.message)"
+      messageText.stringValue = e.needsAccess ? "rFinder can’t show “\(model.place.title)” without Full Disk Access.\n\(Access.help)" : "“\(model.place.title)” can’t be opened.\n\(e.message)"
     } else if searching && total == 0 && model.listing != nil {
       messageText.stringValue = SearchIndex.ready ? "No Results" : "Indexing file names…"
     } else {
       messageText.stringValue = ""
     }
     messageText.isHidden = messageText.stringValue.isEmpty
+    // Striped rows would run through the text.
+    (fileView as? ListView)?.table.usesAlternatingRowBackgroundColors = messageText.isHidden
+    trashBar.isHidden = total == 0 || model.place.folder?.path != Trash.home
     statusBar.update(total: total, selected: selectedPaths.count, size: selectedSize, showsSlider: mode == .icons)
     pathBar.update(selection.count == 1 ? selection[0] : nil)
     pathBar.alphaValue = browser?.activePane === self || browser?.isDual != true ? 1 : 0.45
@@ -469,7 +481,13 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
   @objc func duplicate(_ sender: Any?) { FileOps.shared.duplicate(selectedURLs) { [weak self] in self?.selectLater($0) } }
   @objc func makeAlias(_ sender: Any?) { FileOps.shared.makeAlias(selectedURLs) { [weak self] in self?.selectLater($0) } }
   @objc func compress(_ sender: Any?) { FileOps.shared.compress(selectedURLs) { [weak self] in self?.selectLater($0) } }
-  @objc func moveToTrash(_ sender: Any?) { if !selectedURLs.isEmpty { FileOps.shared.trash(selectedURLs) } }
+  /// The menu item turns into Put Back inside the Trash; the toolbar button can only delete there.
+  @objc func moveToTrash(_ sender: Any?) {
+    if selectedURLs.isEmpty { return }
+    if !inTrash { return FileOps.shared.trash(selectedURLs) }
+    if sender is NSMenuItem { FileOps.shared.putBack(selectedURLs) } else { FileOps.shared.delete(selectedURLs) }
+  }
+  var inTrash: Bool { (model.place.path ?? selection.first?.folder).map(Trash.contains) ?? false }
   @objc func deleteImmediately(_ sender: Any?) { if !selectedURLs.isEmpty { FileOps.shared.delete(selectedURLs) } }
   @objc func getInfo(_ sender: Any?) {
     let items = selection.filter { $0.archive == nil }
@@ -487,10 +505,16 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
     let items = selection
     if items.isEmpty { return }
     Cargo.board.clearContents()
-    Cargo.board.writeObjects(items.map { item in
-      guard let archive = item.archive else { return item.url as NSURL }
+    Cargo.board.writeObjects(items.enumerated().map { n, item in
       let p = NSPasteboardItem()
-      p.setString("\(archive.path)\n\(item.inner)", forType: Cargo.type)
+      if let archive = item.archive {
+        p.setString("\(archive.path)\n\(item.inner)", forType: Cargo.type)
+        return p
+      }
+      p.setString(item.url.absoluteString, forType: .fileURL)
+      // As Finder does: apps that take only text get the name, and some look for the file only if there is a picture too.
+      p.setString(item.displayName, forType: .string)
+      if n == 0, let icon = Icons.icns(item) { p.setData(icon, forType: .init("com.apple.icns")) }
       return p
     })
   }
@@ -574,6 +598,14 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
       children.forEach { m.submenu!.addItem($0) }
     }
     guard let first = items.first else {
+      if inTrash {
+        menu.addItem(withTitle: "Empty Trash…", action: #selector(AppDelegate.emptyTrash), keyEquivalent: "")
+        menu.addItem(.separator())
+        submenu("View", Menus.views())
+        submenu("Sort By", Menus.sorts())
+        submenu("Group By", Menus.groups())
+        return menu
+      }
       add("New Folder", #selector(newFolder))
       menu.addItem(.separator())
       add("Get Info", #selector(getInfo))
@@ -612,19 +644,25 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
     if items.count == 1, first.isAlias { add("Show Original", #selector(showOriginal)) }
     if searchOrigin != nil || model.place.folder == nil { add("Show in Enclosing Folder", #selector(showOriginal)) }
     menu.addItem(.separator())
-    add("Move to Trash", #selector(moveToTrash))
+    add(inTrash ? "Put Back" : "Move to Trash", #selector(moveToTrash))
+    if inTrash {
+      add("Delete Immediately…", #selector(deleteImmediately))
+      menu.addItem(withTitle: "Empty Trash…", action: #selector(AppDelegate.emptyTrash), keyEquivalent: "")
+    }
     menu.addItem(.separator())
     add("Get Info", #selector(getInfo))
     add(items.count == 1 ? "Rename" : "Rename…", #selector(rename(_:)))
-    if items.contains(where: \.isArchive) { add("Extract", #selector(extractHere)) }
-    add("Compress \(what)", #selector(compress))
-    add("Duplicate", #selector(duplicate(_:)))
-    add("Make Alias", #selector(makeAlias))
-    add("Quick Look", #selector(showQuickLook))
-    if items.count > 1 { add("New Folder with Selection (\(items.count) Items)", #selector(newFolderWithSelection)) }
+    if !inTrash {
+      if items.contains(where: \.isArchive) { add("Extract", #selector(extractHere)) }
+      add("Compress \(what)", #selector(compress))
+      add("Duplicate", #selector(duplicate(_:)))
+      add("Make Alias", #selector(makeAlias))
+    }
+    add("Quick Look \(what)", #selector(showQuickLook))
+    if items.count > 1, !inTrash { add("New Folder with Selection (\(items.count) Items)", #selector(newFolderWithSelection)) }
     menu.addItem(.separator())
-    add("Copy", #selector(copy(_:)))
-    add("Share…", #selector(share))
+    add("Copy \(what)", #selector(copy(_:)))
+    if !inTrash { add("Share…", #selector(share)) }
     menu.addItem(.separator())
     let row = NSMenuItem()
     row.view = TagRow(self, Set(Tag.read(first.path).map(\.name)))
@@ -649,15 +687,18 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
     case #selector(groupBy):
       item.state = item.tag == Int(a.group.rawValue) ? .on : .off
       return mode == .icons || mode == .list
-    case #selector(newFolder): return model.place.folder != nil
-    case #selector(paste(_:)), #selector(pasteMove): return model.place.folder != nil && Cargo.read(Cargo.board) != nil
+    case #selector(newFolder): return model.place.folder != nil && !inTrash
+    case #selector(paste(_:)), #selector(pasteMove): return model.place.folder != nil && !inTrash && Cargo.read(Cargo.board) != nil
     case #selector(open(_:)), #selector(showQuickLook), #selector(copy(_:)), #selector(deselectAllItems): return !items.isEmpty
     case #selector(openInNewTab): return items.contains { $0.destination != nil }
-    case #selector(extractHere): return items.contains(where: \.isArchive)
+    case #selector(extractHere): return !inTrash && items.contains(where: \.isArchive)
     case #selector(copyToOtherPane), #selector(moveToOtherPane):
-      return !items.isEmpty && browser?.otherPane?.model.place.folder != nil && (item.action == #selector(copyToOtherPane) || real)
-    case #selector(moveToTrash), #selector(deleteImmediately), #selector(rename(_:)), #selector(duplicate(_:)), #selector(makeAlias),
-      #selector(compress), #selector(share), #selector(toggleTag(_:)), #selector(showOriginal), #selector(newFolderWithSelection),
+      return !items.isEmpty && browser?.otherPane?.model.place.folder != nil && browser?.otherPane?.inTrash == false && (item.action == #selector(copyToOtherPane) || real)
+    case #selector(moveToTrash):
+      item.title = inTrash ? "Put Back" : "Move to Trash"
+      return real
+    case #selector(duplicate(_:)), #selector(makeAlias), #selector(compress), #selector(newFolderWithSelection): return real && !inTrash
+    case #selector(deleteImmediately), #selector(rename(_:)), #selector(share), #selector(toggleTag(_:)), #selector(showOriginal),
       #selector(revealInFinder):
       return real
     default: return true
@@ -678,7 +719,8 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
   /// Finder's rule: move within a disk, copy between disks; Option copies, Command moves.
   func dropOperation(_ info: NSDraggingInfo, into dir: URL?) -> NSDragOperation {
     guard let dir, let cargo = cargo(info) else { return [] }
-    guard case .files(let urls) = cargo else { return .copy }
+    guard case .files(let urls) = cargo else { return Trash.contains(dir.path) ? [] : .copy }
+    if Trash.contains(dir.path) { return urls.contains { Trash.contains($0.path) } ? [] : .move }
     let mask = info.draggingSourceOperationMask
     if urls.contains(where: { dir.path == $0.path || dir.path.hasPrefix($0.path + "/") }) { return [] }
     if mask == .copy { return .copy }
@@ -696,6 +738,7 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
     // Let the drag finish before a question about replacing can appear. Not a main-queue
     // block: a dialog opened from one would hold up the whole queue.
     RunLoop.main.perform { [weak self] in
+      if Trash.contains(dir.path), case .files(let urls) = cargo { return FileOps.shared.trash(urls) }
       FileOps.shared.transfer(cargo, to: dir, move: op != .copy) { if here { self?.selectLater($0) } }
     }
     return true
@@ -847,6 +890,10 @@ final class PathBar: NSView {
       place = parent
     }
     while let p = place {
+      if let path = p.path, Trash.isRoot(path) {
+        add("Trash", Icons.icon(path: Trash.home), .folder(URL(fileURLWithPath: Trash.home)))
+        break
+      }
       add(p.title, p.path.map { Icons.icon(path: $0) } ?? Icons.folder, p)
       place = p.parent
     }

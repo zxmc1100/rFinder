@@ -17,6 +17,14 @@ final class NameField: NSTextField, NSTextFieldDelegate {
   var item: Item? { didSet { stringValue = item?.displayName ?? "" } }
   var onEnd: (() -> Void)?
   private var cancelled = false
+  private(set) var isRenaming = false { didSet { superview?.needsLayout = true } }
+
+  /// Shown without it, so renaming neither shows nor loses it.
+  private var hiddenExtension: String { item.map { String($0.name.dropFirst($0.displayName.count)) } ?? "" }
+
+  /// While renaming, the box is as wide as the text, as in Finder.
+  var renamingWidth: CGFloat { ceil((stringValue as NSString).size(withAttributes: [.font: font ?? .systemFont(ofSize: 13)]).width) + 8 }
+  func controlTextDidChange(_ note: Notification) { superview?.needsLayout = true }
 
   convenience init(pane: PaneController) {
     self.init(labelWithString: "")
@@ -31,12 +39,13 @@ final class NameField: NSTextField, NSTextFieldDelegate {
 
   override func becomeFirstResponder() -> Bool {
     guard let item, item.archive == nil, pane?.selection.count == 1 else { return false }
-    let full = item.name.replacingOccurrences(of: ":", with: "/")
-    stringValue = full
+    let shown = item.displayName
+    stringValue = shown
     cancelled = false
     (drawsBackground, backgroundColor, textColor) = (true, .textBackgroundColor, .labelColor)
     guard super.becomeFirstResponder() else { return false }
-    let stem = item.isFolder ? full : (full as NSString).deletingPathExtension
+    isRenaming = true
+    let stem = item.isFolder || !hiddenExtension.isEmpty ? shown : (shown as NSString).deletingPathExtension
     DispatchQueue.main.async { self.currentEditor()?.selectedRange = NSRange(location: 0, length: (stem as NSString).length) }
     return true
   }
@@ -50,10 +59,12 @@ final class NameField: NSTextField, NSTextFieldDelegate {
 
   func controlTextDidEndEditing(_ note: Notification) {
     drawsBackground = false
+    isRenaming = false
     guard let item else { return }
-    let name = stringValue.replacingOccurrences(of: "/", with: ":")
+    let typed = stringValue.replacingOccurrences(of: "/", with: ":")
+    let name = typed.lowercased().hasSuffix(hiddenExtension.lowercased()) ? typed : typed + hiddenExtension
     stringValue = item.displayName
-    if !cancelled && !name.isEmpty && name != item.name { pane?.commitRename(item, to: name) }
+    if !cancelled && !typed.isEmpty && name != item.name { pane?.commitRename(item, to: name) }
     let ended = onEnd
     DispatchQueue.main.async {
       ended?()
@@ -105,11 +116,11 @@ final class FileTable: NSTableView {
   }
 }
 
-/// AppKit darkens the accent for selected rows; this keeps the exact rust everywhere.
+/// Rounded like Finder's. The darker rust keeps folder icons and white text readable on it.
 final class FileRow: NSTableRowView {
   override func drawSelection(in dirty: NSRect) {
     guard selectionHighlightStyle != .none else { return }
-    (isEmphasized ? NSColor.rust : .unemphasizedSelectedContentBackgroundColor).setFill()
+    (isEmphasized ? NSColor.selectedRust : .unemphasizedSelectedContentBackgroundColor).setFill()
     let r = bounds.insetBy(dx: 10, dy: 0)
     let path = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6)
     // Neighbouring selected rows join into one block.
@@ -170,7 +181,8 @@ final class NameCell: NSTableCellView {
       dots.frame = NSRect(x: right, y: (h - image.size.height) / 2, width: image.size.width, height: image.size.height)
       right -= 4
     }
-    name.frame = NSRect(x: x, y: (h - 17) / 2, width: max(20, right - x), height: 17)
+    let room = max(20, right - x)
+    name.frame = NSRect(x: x, y: (h - 17) / 2, width: name.isRenaming ? min(room, name.renamingWidth) : room, height: 17)
   }
 
   func show(_ item: Item, scale: CGFloat) {
@@ -210,7 +222,7 @@ final class ListView: NSScrollView, FileView, NSTableViewDataSource, NSTableView
   }
 
   private unowned let pane: PaneController
-  private let table: FileTable
+  let table: FileTable
   private var rows: [Row] = []
   private var updating = false
 

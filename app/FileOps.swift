@@ -244,14 +244,32 @@ final class FileOps: ObservableObject {
     submit(Request(op: "delete", paths: urls.map(\.path)), "Deleting \(what)") { _ in }
   }
 
-  func emptyTrash() {
-    let trash = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
-    guard let items = try? FileManager.default.contentsOfDirectory(at: trash, includingPropertiesForKeys: nil) else {
-      return Self.report("rFinder can’t open the Trash.", ["Allow Full Disk Access for rFinder in System Settings › Privacy & Security."])
+  /// Items without a known place (iCloud notes it in a way only Apple can read) go where the user says.
+  func putBack(_ urls: [URL]) {
+    let known = Trash.origins(urls)
+    var pairs = urls.compactMap { url in known[url].map { (url, $0) } }
+    let lost = urls.filter { known[$0] == nil }
+    if !lost.isEmpty {
+      let panel = NSOpenPanel()
+      (panel.canChooseFiles, panel.canChooseDirectories, panel.canCreateDirectories, panel.prompt) = (false, true, true, "Put Back Here")
+      panel.message = "rFinder can’t tell where \(lost.count == 1 ? "“\(lost[0].lastPathComponent)” was" : "\(lost.count) items were"). Choose a folder."
+      if panel.runModal() == .OK, let dir = panel.url { pairs += lost.map { ($0, dir.appendingPathComponent($0.lastPathComponent)) } }
     }
-    let files = items.filter { $0.lastPathComponent != ".DS_Store" }
+    if pairs.isEmpty { return }
+    let moves = pairs.map { [$0.0.path, Engine.unique($0.1).path] }
+    submit(Request(op: "move", pairs: moves, verify: false), "Putting back \(Format.count(moves.count))") { s in
+      let done = s.moved.map { (URL(fileURLWithPath: $0[0]), URL(fileURLWithPath: $0[1])) }
+      if !done.isEmpty { self.registerMove(done, "Put Back") }
+    }
+  }
+
+  func emptyTrash() {
+    guard (try? FileManager.default.contentsOfDirectory(atPath: Trash.home)) != nil else {
+      return Self.report("rFinder can’t open the Trash.", ["It needs Full Disk Access in System Settings › Privacy & Security. " + Access.help])
+    }
+    let files = Trash.items([Trash.home] + Trash.others)
     guard !files.isEmpty, Self.confirm("Are you sure you want to permanently erase the items in the Trash?", "You can’t undo this action.", "Empty Trash") else { return }
-    submit(Request(op: "delete", paths: files.map(\.path)), "Emptying the Trash") { _ in }
+    submit(Request(op: "delete", paths: files), "Emptying the Trash") { _ in }
   }
 
   // MARK: Create, rename, archives
@@ -360,7 +378,7 @@ final class FileOps: ObservableObject {
   /// Undo moves the second of each pair back to the first; doing that registers the redo.
   private func registerMove(_ pairs: [(URL, URL)], _ name: String) {
     undo.registerUndo(withTarget: self) { ops in
-      let trashing = pairs.allSatisfy { $0.0.pathComponents.contains(".Trash") || $0.0.pathComponents.contains(".Trashes") }
+      let trashing = pairs.allSatisfy { Trash.contains($0.0.path) }
       if trashing {
         ops.registerMove(Self.trashNow(pairs.map(\.1)).0, name)
       } else {

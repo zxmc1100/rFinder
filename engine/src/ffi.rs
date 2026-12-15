@@ -3,7 +3,7 @@
 
 use crate::list::{Group, Listing, Sort, View};
 use crate::ops::{self, Work};
-use crate::{archive, index, list, rename, rules};
+use crate::{archive, index, list, rename, rules, trash};
 use serde::Deserialize;
 use serde_json::json;
 use std::ffi::{CStr, CString, OsStr, c_char};
@@ -298,4 +298,10 @@ pub unsafe extern "C" fn rf_rename_apply(pairs: *const c_char, dry_run: bool) ->
         Ok(json!(null))
     };
     result(apply())
+}
+
+/// `store` is the .DS_Store of a Trash folder. Answers {name in the Trash: path it had, from the root of the disk}.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rf_trash_origins(store: *const c_char) -> *mut c_char {
+    result(std::fs::read(unsafe { path(store) }).map(|data| json!(trash::origins(&data).unwrap_or_default())))
 }

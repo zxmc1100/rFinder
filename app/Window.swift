@@ -34,7 +34,7 @@ final class BrowserWindow: NSWindowController, NSWindowDelegate, NSToolbarDelega
 
     sidebar.browser = self
     let side = NSSplitViewItem(sidebarWithViewController: sidebar)
-    (side.minimumThickness, side.maximumThickness) = (150, 320)
+    (side.minimumThickness, side.maximumThickness) = (175, 320)
     split.addSplitViewItem(side)
     split.addSplitViewItem(NSSplitViewItem(viewController: panesController))
     previewItem = NSSplitViewItem(inspectorWithViewController: previewHost)
