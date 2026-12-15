@@ -431,6 +431,10 @@ class IconView: NSScrollView, FileView, NSCollectionViewDataSource, NSCollection
     pane.model.listing?[position(at)].map(pane.dragItem)
   }
 
+  func collectionView(_ c: NSCollectionView, draggingSession session: NSDraggingSession, endedAt at: NSPoint, dragOperation operation: NSDragOperation) {
+    pane.dragEnded(session.draggingPasteboard, operation)
+  }
+
   private func target(_ at: IndexPath) -> Item? {
     guard at.item < grid.numberOfItems(inSection: at.section) else { return nil }
     return pane.model.listing?[position(at)].flatMap { $0.isFolder ? $0 : nil }

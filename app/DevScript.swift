@@ -82,6 +82,17 @@
         let p = arg.split(separator: " ")
         QuickActions.convert(pane.selection.map(\.url), .init(type: UTType(String(p[0]))!, side: Int(p[1]), keepsDetails: p[2] == "1")) { print("CONVERTED \($0.map(\.lastPathComponent))") }
       case "workflow": QuickActions.run(URL(fileURLWithPath: arg), on: pane.selection.map(\.url))
+      case "dragpicture":
+        let t = pane.fileView.keyView as! FileTable
+        if let (frame, picture) = t.dragPicture(t.selectedRow) {
+          print("DRAG \(frame) cell=\(t.rect(ofRow: t.selectedRow))")
+          try? NSBitmapImageRep(data: picture.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: arg))
+        }
+      case "dockdrop":
+        // What the Dock's Trash answers, without the mouse.
+        Cargo.board.clearContents()
+        Cargo.board.writeObjects(pane.selection.map(pane.dragItem))
+        pane.dragEnded(Cargo.board, NSDragOperation(rawValue: UInt(arg)!))
       case "putback": FileOps.shared.putBack(pane.selection.map(\.url))
       case "click": window.sidebar.click(arg)
       case "sidebar": print("SIDEBAR \(window.sidebar.titles)")

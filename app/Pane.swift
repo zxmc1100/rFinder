@@ -622,7 +622,11 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
   func contextMenu() -> NSMenu {
     let menu = NSMenu()
     let items = selection
-    func add(_ title: String, _ action: Selector) { menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self }
+    func add(_ title: String, _ action: Selector, _ symbol: String? = nil) {
+      let m = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+      m.target = self
+      m.image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
+    }
     func submenu(_ title: String, _ children: [NSMenuItem]) {
       let m = menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
       m.submenu = NSMenu()
@@ -675,7 +679,7 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
     if items.count == 1, first.isAlias { add("Show Original", #selector(showOriginal)) }
     if searchOrigin != nil || model.place.folder == nil { add("Show in Enclosing Folder", #selector(showOriginal)) }
     menu.addItem(.separator())
-    add(inTrash ? "Put Back" : "Move to Trash", #selector(moveToTrash))
+    add(inTrash ? "Put Back" : "Move to Trash", #selector(moveToTrash), inTrash ? "trash.slash" : "trash")
     if inTrash {
       add("Delete Immediately…", #selector(deleteImmediately))
       menu.addItem(withTitle: "Empty Trash…", action: #selector(AppDelegate.emptyTrash), keyEquivalent: "")
@@ -689,10 +693,10 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
       add("Duplicate", #selector(duplicate(_:)))
       add("Make Alias", #selector(makeAlias))
     }
-    add("Quick Look \(what)", #selector(showQuickLook))
+    add(inTrash ? "Quick Look \(what)" : "Quick Look", #selector(showQuickLook))
     if items.count > 1, !inTrash { add("New Folder with Selection (\(items.count) Items)", #selector(newFolderWithSelection)) }
     menu.addItem(.separator())
-    add("Copy \(what)", #selector(copy(_:)))
+    add("Copy", #selector(copy(_:)))
     if !inTrash { add("Share…", #selector(share)) }
     menu.addItem(.separator())
     let row = NSMenuItem()
@@ -752,6 +756,13 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
     return dragged.cargo
   }
 
+  /// The Dock's Trash only says "delete" and leaves the rest to the app the drag came from.
+  func dragEnded(_ board: NSPasteboard, _ operation: NSDragOperation) {
+    guard operation == .delete, case .files(let all)? = Cargo.read(board) else { return }
+    let urls = all.filter { !Trash.contains($0.path) }
+    if !urls.isEmpty { FileOps.shared.trash(urls) }
+  }
+
   /// Finder's rule: move within a disk, copy between disks; Option copies, Command moves.
   func dropOperation(_ info: NSDraggingInfo, into dir: URL?) -> NSDragOperation {
     guard let dir, let cargo = cargo(info) else { return [] }
@@ -760,7 +771,8 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
     let mask = info.draggingSourceOperationMask
     if urls.contains(where: { dir.path == $0.path || dir.path.hasPrefix($0.path + "/") }) { return [] }
     if mask == .copy { return .copy }
-    if urls.allSatisfy({ $0.deletingLastPathComponent().path == dir.path }) { return [] }
+    // Nothing will happen, but Finder accepts it too: the folder lights up and the drag doesn't fly back.
+    if urls.allSatisfy({ $0.deletingLastPathComponent().path == dir.path }) { return .move }
     if mask == .generic { return .generic }
     let volume = { (u: URL) in (try? u.resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier as? NSObject }
     return mask.contains(.move) && volume(urls[0]) == volume(dir) ? .move : .copy

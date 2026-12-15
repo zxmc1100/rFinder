@@ -65,6 +65,7 @@ final class ColumnView: NSScrollView, FileView {
     }
 
     func tableView(_ t: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? { model.listing?[row].map(owner.pane.dragItem) }
+    func tableView(_ t: NSTableView, draggingSession session: NSDraggingSession, willBeginAt at: NSPoint, forRowIndexes rows: IndexSet) { table.showNames(session, rows) }
 
     func tableView(_ t: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation op: NSTableView.DropOperation) -> NSDragOperation {
       let target = op == .on ? model.listing?[row].flatMap { $0.isFolder ? $0 : nil } : nil

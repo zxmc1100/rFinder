@@ -108,6 +108,38 @@ final class FileTable: NSTableView {
     return ok
   }
 
+  override func draggingSession(_ session: NSDraggingSession, endedAt at: NSPoint, operation: NSDragOperation) {
+    super.draggingSession(session, endedAt: at, operation: operation)
+    pane?.dragEnded(session.draggingPasteboard, operation)
+  }
+
+  /// Finder drags the icon and the name; a table would drag the whole row with its date and size.
+  func showNames(_ session: NSDraggingSession, _ rows: IndexSet) {
+    let rows = Array(rows)
+    session.enumerateDraggingItems(options: [], for: self, classes: [NSPasteboardItem.self], searchOptions: [:]) { dragged, i, _ in
+      guard rows.indices.contains(i), let (frame, picture) = self.dragPicture(rows[i]) else { return dragged.imageComponentsProvider = nil }
+      dragged.setDraggingFrame(frame, contents: picture)
+    }
+  }
+
+  /// Nil for rows scrolled out of view.
+  func dragPicture(_ row: Int) -> (NSRect, NSImage)? {
+    let column = max(0, self.column(withIdentifier: .init("name")))
+    guard let cell = view(atColumn: column, row: row, makeIfNecessary: false) as? NameCell, let icon = cell.icon.image else { return nil }
+    let name = NSAttributedString(string: cell.name.stringValue, attributes: [.font: cell.name.font ?? .systemFont(ofSize: 13), .foregroundColor: NSColor.white])
+    let text = min(ceil(name.size().width), cell.name.frame.width)
+    let size = NSSize(width: 16 + 4 + text + 12, height: 20)
+    let picture = NSImage(size: size, flipped: false) { _ in
+      icon.draw(in: NSRect(x: 0, y: 2, width: 16, height: 16))
+      NSColor.selectedRust.setFill()
+      NSBezierPath(roundedRect: NSRect(x: 20, y: 0, width: text + 12, height: 20), xRadius: 6, yRadius: 6).fill()
+      name.draw(with: NSRect(x: 26, y: 5, width: text, height: 16), options: [.truncatesLastVisibleLine])
+      return true
+    }
+    let at = convert(cell.icon.frame, from: cell)
+    return (NSRect(x: at.minX, y: at.midY - 10, width: size.width, height: size.height), picture)
+  }
+
   override func menu(for e: NSEvent) -> NSMenu? {
     window?.makeFirstResponder(self)
     let row = row(at: convert(e.locationInWindow, from: nil))
@@ -455,6 +487,7 @@ final class ListView: NSScrollView, FileView, NSTableViewDataSource, NSTableView
   // MARK: Drag and drop
 
   func tableView(_ t: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? { rows[row].item.map(pane.dragItem) }
+  func tableView(_ t: NSTableView, draggingSession session: NSDraggingSession, willBeginAt at: NSPoint, forRowIndexes rows: IndexSet) { table.showNames(session, rows) }
 
   func tableView(_ t: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation op: NSTableView.DropOperation) -> NSDragOperation {
     let target = op == .on && rows.indices.contains(row) ? rows[row].item.flatMap { $0.isFolder ? $0 : nil } : nil
