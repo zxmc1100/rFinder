@@ -82,6 +82,25 @@
         let p = arg.split(separator: " ")
         QuickActions.convert(pane.selection.map(\.url), .init(type: UTType(String(p[0]))!, side: Int(p[1]), keepsDetails: p[2] == "1")) { print("CONVERTED \($0.map(\.lastPathComponent))") }
       case "workflow": QuickActions.run(URL(fileURLWithPath: arg), on: pane.selection.map(\.url))
+      case "drag":
+        // A click on the selected name that turns into a drag, or stays a click with "click". Nothing accepts the drop.
+        let t = pane.fileView.keyView as! FileTable
+        for local in [true, false] { t.setDraggingSourceOperationMask([], forLocal: local) }
+        let cell = t.view(atColumn: max(0, t.column(withIdentifier: .init("name"))), row: t.selectedRow, makeIfNecessary: false) as! NameCell
+        let from = cell.name.convert(NSPoint(x: 20, y: 8), to: nil)
+        // Spread out, from another thread, because the table waits for them in its own loop.
+        let number = t.window!.windowNumber
+        let moves: [(NSEvent.EventType, CGFloat)] = arg == "click" ? [] : (1...12).map { (.leftMouseDragged, CGFloat($0 * 5)) }
+        Thread.detachNewThread {
+          for (type, dx) in [(.leftMouseDown, 0)] + moves + [(.leftMouseUp, moves.last?.1 ?? 0)] {
+            NSApp.postEvent(
+              NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: from.x + dx, y: from.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: number,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!, atStart: false)
+            usleep(60_000)
+          }
+        }
+      case "remove": try? FileManager.default.removeItem(atPath: arg)
       case "dragpicture":
         let t = pane.fileView.keyView as! FileTable
         if let (frame, picture) = t.dragPicture(t.selectedRow) {
@@ -133,7 +152,7 @@
         }
       case "type": (front?.firstResponder as? NSTextView)?.insertText(arg, replacementRange: NSRange(location: NSNotFound, length: 0))
       case "state":
-        print("STATE \(pane.model.place.title) items=\(pane.model.listing?.count ?? -1) selected=\(pane.selection.map(\.name)) back=\(pane.canGoBack) error=\(pane.model.error?.message ?? "-") undo=\(FileOps.shared.undo.undoMenuItemTitle) first=\(pane.model.listing?[0]?.name ?? "-") focus=\((NSApp.keyWindow?.firstResponder).map { String(describing: type(of: $0)) } ?? "-") mode=\(pane.mode) message=\(pane.model.place)")
+        print("STATE \(pane.model.place.title) items=\(pane.model.listing?.count ?? -1) selected=\(pane.selection.map(\.name)) back=\(pane.canGoBack) error=\(pane.model.error?.message ?? "-") undo=\(FileOps.shared.undo.undoMenuItemTitle) first=\(pane.model.listing?[0]?.name ?? "-") focus=\((front?.firstResponder).map { String(describing: type(of: $0)) } ?? "-") mode=\(pane.mode) message=\(pane.model.place)")
       case "shot": shot(arg)
       case "time": time(arg)
       case "tree":

@@ -31,6 +31,7 @@ final class ColumnView: NSScrollView, FileView {
     required init?(coder: NSCoder) { fatalError() }
 
     func changed(_ fresh: Bool) {
+      if owner.pane.waitsForRename(fresh: fresh) { return }
       show()
       if owner.pane.model === model { owner.pane.modelChanged(fresh: fresh, reloadView: false) }
     }
@@ -219,7 +220,8 @@ final class ColumnView: NSScrollView, FileView {
 
   // MARK: FileView
 
-  func show(fresh: Bool) {}
+  /// Columns load by themselves. This catches up on what came in during a rename.
+  func show(fresh: Bool) { if !fresh { columns.forEach { $0.show() } } }
   var keyView: NSView { columns.indices.contains(active) ? columns[active].table : self }
   var selection: [Item] { columns.indices.contains(active) ? columns[active].items : [] }
 

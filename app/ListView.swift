@@ -38,7 +38,10 @@ final class NameField: NSTextField, NSTextFieldDelegate {
   }
 
   override func becomeFirstResponder() -> Bool {
-    guard let item, item.archive == nil, pane?.selection.count == 1 else { return false }
+    guard let item, item.archive == nil, let pane, pane.selection.count == 1, !pane.clickBecameDrag else {
+      DispatchQueue.main.async { self.returnFocus() }
+      return false
+    }
     let shown = item.displayName
     stringValue = shown
     cancelled = false
@@ -52,9 +55,18 @@ final class NameField: NSTextField, NSTextFieldDelegate {
 
   func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
     guard selector == #selector(cancelOperation) else { return false }
+    cancelRename()
+    return true
+  }
+
+  func cancelRename() {
     cancelled = true
     window?.makeFirstResponder(pane?.fileView.keyView)
-    return true
+  }
+
+  /// The window keeps the focus when a field gives it up or refuses it, and then the keyboard does nothing.
+  private func returnFocus() {
+    if let pane, let window = pane.view.window, window.firstResponder === window { window.makeFirstResponder(pane.fileView.keyView) }
   }
 
   func controlTextDidEndEditing(_ note: Notification) {
@@ -68,9 +80,7 @@ final class NameField: NSTextField, NSTextFieldDelegate {
     let ended = onEnd
     DispatchQueue.main.async {
       ended?()
-      if let pane = self.pane, pane.view.window?.firstResponder === pane.view.window {
-        pane.view.window?.makeFirstResponder(pane.fileView.keyView)
-      }
+      self.returnFocus()
       self.pane?.renameEnded()
     }
   }
@@ -108,6 +118,11 @@ final class FileTable: NSTableView {
     return ok
   }
 
+  override func mouseDown(with e: NSEvent) {
+    pane?.clickBecameDrag = false
+    super.mouseDown(with: e)
+  }
+
   override func draggingSession(_ session: NSDraggingSession, endedAt at: NSPoint, operation: NSDragOperation) {
     super.draggingSession(session, endedAt: at, operation: operation)
     pane?.dragEnded(session.draggingPasteboard, operation)
@@ -115,6 +130,7 @@ final class FileTable: NSTableView {
 
   /// Finder drags the icon and the name; a table would drag the whole row with its date and size.
   func showNames(_ session: NSDraggingSession, _ rows: IndexSet) {
+    pane?.clickBecameDrag = true
     let rows = Array(rows)
     session.enumerateDraggingItems(options: [], for: self, classes: [NSPasteboardItem.self], searchOptions: [:]) { dragged, i, _ in
       guard rows.indices.contains(i), let (frame, picture) = self.dragPicture(rows[i]) else { return dragged.imageComponentsProvider = nil }

@@ -171,22 +171,35 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
 
   // MARK: State
 
-  /// Reloading the view would end a rename and save the half-typed name, so it waits for the rename to end.
+  /// Reloading the view would end a rename and save the half-typed name, so it waits for the rename to end,
+  /// unless the item is gone.
   private var reloadAfterRename = false
+  /// A table starts renaming a moment after a click on a name, even when that click turned into a drag.
+  var clickBecameDrag = false
+  private func startRename(_ path: String) {
+    clickBecameDrag = false
+    fileView.rename(path)
+  }
   func renameEnded() {
     if reloadAfterRename { modelChanged(fresh: false, reloadView: true) }
   }
 
+  func waitsForRename(fresh: Bool) -> Bool {
+    let field = ((view.window?.firstResponder as? NSTextView)?.delegate as? NameField).flatMap { $0.pane === self ? $0 : nil }
+    let isGone = field?.item.map { !FileOps.exists($0.url) } ?? false
+    reloadAfterRename = field != nil && !fresh && !isGone
+    if isGone { field?.cancelRename() }
+    return reloadAfterRename
+  }
+
   func modelChanged(fresh: Bool, reloadView: Bool) {
-    let renaming = ((view.window?.firstResponder as? NSTextView)?.delegate as? NameField)?.pane === self
-    reloadAfterRename = renaming && !fresh
-    if reloadAfterRename { return }
+    if waitsForRename(fresh: fresh) { return }
     if reloadView { fileView.show(fresh: fresh) }
     if let p = pending, model.listing != nil {
       fileView.select(p.paths, reveal: true)
       if !fileView.selection.isEmpty {
         pending = nil
-        if p.rename, let path = p.paths.first { DispatchQueue.main.async { self.fileView.rename(path) } }
+        if p.rename, let path = p.paths.first { DispatchQueue.main.async { self.startRename(path) } }
       } else if p.until < .now {
         pending = nil
       }
@@ -469,7 +482,7 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
 
   @objc func rename(_ sender: Any?) {
     let items = selection
-    if items.count == 1, items[0].archive == nil { fileView.rename(items[0].path) }
+    if items.count == 1, items[0].archive == nil { startRename(items[0].path) }
     if items.count > 1 { RenamePanel.show(selectedURLs, over: view.window) }
   }
 
