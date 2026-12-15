@@ -490,7 +490,7 @@ struct SettingsPanel: View {
       Section {
         Toggle(isOn: Binding(get: { replaces }, set: turn)) {
           Text("Use rFinder instead of Finder")
-          Text("Folders and “Show in Finder” open in rFinder, which starts at login. Finder’s Dock icon opens rFinder, and rFinder’s own icon goes away. Its menu bar goes with it: all commands are under ⋯ in the toolbar.")
+          Text("Folders and “Show in Finder” open in rFinder, which starts at login and takes the place next to Finder in the Dock. macOS keeps Finder’s own icon first; clicking it opens rFinder.")
         }
         .disabled(busy)
         if let problem { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
@@ -498,7 +498,7 @@ struct SettingsPanel: View {
           LabeledContent("The Trash, and sizes of protected folders, need Full Disk Access. If you just allowed it, quit and reopen rFinder.") { Button("Allow…", action: Access.openSettings) }
         }
       } footer: {
-        Text("Finder keeps running for the desktop icons. Turn this off to put everything back, also before deleting rFinder.")
+        Text("Finder keeps running for the desktop icons. Turn this off to put everything back, also before deleting rFinder. The Dock restarts each time.")
           .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
       }
       Section {

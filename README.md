@@ -25,13 +25,12 @@ rFinder › Settings (⌘,) › **Use rFinder instead of Finder**. It is off by 
 While it is on:
 
 - folders opened from other apps, and "Show in Finder", open in rFinder
-- clicking Finder in the Dock opens rFinder, and rFinder's own icon goes away, so there is only one
-- rFinder starts at login
+- clicking Finder in the Dock opens rFinder
+- rFinder starts at login and sits next to Finder in the Dock
 
 What macOS does not allow:
 
-- Finder's icon can't be removed from the Dock or replaced, so it is the one that stays.
-- An app without a Dock icon has no menu bar and isn't in ⌘Tab. All commands are under ⋯ in the toolbar, shortcuts still work, and choosing Finder in ⌘Tab brings rFinder forward.
+- Finder's own icon stays first in the Dock. No app can remove or replace it. (Hiding rFinder's instead would cost its menu bar and its place in ⌘Tab.)
 - Finder keeps running, because it draws the desktop icons. A Finder window may flash before rFinder takes it over.
 - AirDrop windows stay in Finder.
 

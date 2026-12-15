@@ -8,8 +8,7 @@ if CommandLine.arguments.contains("--restore-finder") {
 
 let app = NSApplication.shared
 app.delegate = AppDelegate.shared
-// Info.plist says no Dock icon, because macOS goes back to what it says whenever something opens the app again.
-app.setActivationPolicy(Replacement.isOn ? .accessory : .regular)
+app.setActivationPolicy(.regular)
 #if DEVTOOLS
   DevScript.start()
 #endif

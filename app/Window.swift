@@ -180,13 +180,6 @@ final class BrowserWindow: NSWindowController, NSWindowDelegate, NSToolbarDelega
     case "actions":
       return menu("More", "ellipsis.circle") { [weak self] in
         guard let m = self?.activePane?.contextMenu() else { return [] }
-        if Replacement.isOn {
-          // Without a Dock icon macOS gives an app no menu bar.
-          let all = NSMenuItem(title: "All Commands", action: nil, keyEquivalent: "")
-          all.submenu = Menus.main()
-          m.addItem(.separator())
-          m.addItem(all)
-        }
         return m.items.map { i in m.removeItem(i); return i }
       }
     case "trash": return button("Delete", "trash", #selector(PaneController.moveToTrash))
