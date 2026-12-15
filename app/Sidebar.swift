@@ -1,15 +1,16 @@
 import AppKit
 
-/// Finder's sidebar: Favorites, iCloud, Locations, Tags.
+/// Finder's sidebar: Recents, Favorites, Locations, Tags.
 final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
   private final class Node {
-    enum Kind { case section, place, tag, trash }
+    enum Kind { case section, place, tag, trash, airDrop }
     let title: String
     let kind: Kind
     var place: Place?
     var symbol = "folder"
     var tag: Tag?
     var ejectable = false
+    var isLocation = false
     var children: [Node] = []
     init(_ title: String, _ kind: Kind, _ place: Place? = nil, symbol: String = "folder") {
       (self.title, self.kind, self.place, self.symbol) = (title, kind, place, symbol)
@@ -19,6 +20,7 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
   weak var browser: BrowserWindow?
   private let outline = NSOutlineView()
   private var sections: [Node] = []
+  private var favorites = Node("Favorites", .section)
   private var syncing = false
   private static let rowType = NSPasteboard.PasteboardType("app.rfinder.favorite")
 
@@ -68,28 +70,62 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
     ][path] ?? "folder"
   }
 
+  /// Finder's own drawings, for the two that SF Symbols lacks.
+  private static func finderIcon(_ name: String) -> NSImage? {
+    let image = NSImage(contentsOfFile: "/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/\(name).icns")
+    image?.isTemplate = true
+    image?.size = NSSize(width: 18, height: 18)
+    return image
+  }
+
   @objc private func rebuild() {
     let fm = FileManager.default
-    let favorites = Node("Favorites", .section)
-    favorites.children = [Node("Recents", .place, .recents, symbol: "clock")]
-    favorites.children += Prefs.favorites.filter(fm.fileExists(atPath:)).map {
+    let recents = Node("Recents", .place, .recents, symbol: "clock")
+    favorites = Node("Favorites", .section)
+    favorites.children = Prefs.favorites.filter(fm.fileExists(atPath:)).map {
       Node(fm.displayName(atPath: $0), .place, .folder(URL(fileURLWithPath: $0)), symbol: Self.symbol($0))
     }
-    let cloud = Node("iCloud", .section)
     let drive = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Mobile Documents/com~apple~CloudDocs")
-    if fm.fileExists(atPath: drive.path) { cloud.children = [Node("iCloud Drive", .place, .folder(drive), symbol: "icloud")] }
-    let locations = Node("Locations", .section)
+    let icloud = fm.fileExists(atPath: drive.path) ? Node("iCloud Drive", .place, .folder(drive), symbol: "icloud") : nil
+    let trash = Node("Trash", .trash, .folder(URL(fileURLWithPath: NSHomeDirectory() + "/.Trash")), symbol: "trash")
     let keys: [URLResourceKey] = [.volumeNameKey, .volumeIsInternalKey, .volumeIsLocalKey, .volumeIsEjectableKey, .volumeIsRemovableKey, .volumeIsRootFileSystemKey]
+    var disks: [(path: String, isRoot: Bool, node: Node)] = []
     for url in fm.mountedVolumeURLs(includingResourceValuesForKeys: keys, options: .skipHiddenVolumes) ?? [] {
       guard let v = try? url.resourceValues(forKeys: Set(keys)) else { continue }
       let root = v.volumeIsRootFileSystem == true
       let symbol = v.volumeIsLocal == false ? "globe" : v.volumeIsInternal == true ? "internaldrive" : "externaldrive"
       let node = Node(v.volumeName ?? url.lastPathComponent, .place, .folder(url), symbol: symbol)
       node.ejectable = !root && (v.volumeIsEjectable == true || v.volumeIsRemovable == true || v.volumeIsInternal != true)
-      locations.children.append(node)
+      disks.append((url.path, root, node))
     }
-    let trash = URL(fileURLWithPath: NSHomeDirectory() + "/.Trash")
-    locations.children.append(Node("Trash", .trash, .folder(trash), symbol: "trash"))
+    // Finder's locations in Finder's order. What it hides stays hidden, except disks that were just connected.
+    let finder = FinderSidebar.locations()
+    let locations = Node("Locations", .section)
+    for entry in finder {
+      switch entry.url.absoluteString {
+      case "x-apple-finder:icloud": icloud.map { locations.children.insert($0, at: 0) }
+      case "nwnode://domain-AirDrop": locations.children.append(Node("AirDrop", .airDrop, symbol: "dot.radiowaves.left.and.right"))
+      case "x-finder:Trash": locations.children.append(trash)
+      case _ where entry.url.isFileURL && entry.url.hasDirectoryPath:
+        let path = entry.url.path
+        if let disk = disks.first(where: { $0.path == path }) {
+          locations.children.append(disk.node)
+        } else if path.contains("/Library/CloudStorage/") {
+          // "OneDrive-Company" is how the folder is called; Finder shows the service.
+          let name = entry.name == entry.url.lastPathComponent ? String(entry.name.prefix { $0 != "-" }) : entry.name
+          locations.children.append(Node(name, .place, .folder(entry.url), symbol: "cloud"))
+        } else {
+          locations.children.append(Node(fm.displayName(atPath: path), .place, .folder(entry.url), symbol: Self.symbol(path)))
+        }
+      default: break
+      }
+    }
+    let listed = Set(locations.children.compactMap { $0.place?.path })
+    locations.children += disks.filter { !listed.contains($0.path) && (finder.isEmpty || !$0.isRoot) }.map(\.node)
+    if finder.isEmpty { locations.children.append(trash) }
+    let cloud = Node("iCloud", .section)
+    if let icloud, !locations.children.contains(where: { $0 === icloud }) { cloud.children = [icloud] }
+    for node in locations.children { node.isLocation = true }
     let tags = Node("Tags", .section)
     tags.children = Tag.standard.map { tag in
       let n = Node(tag.name, .tag, .tag(tag.name))
@@ -97,7 +133,7 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
       return n
     }
     syncing = true
-    sections = [favorites, cloud, locations, tags].filter { !$0.children.isEmpty }
+    sections = [recents, favorites] + [cloud, locations, tags].filter { !$0.children.isEmpty }
     outline.reloadData()
     sections.forEach { outline.expandItem($0) }
     syncing = false
@@ -115,6 +151,9 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
     }
     outline.deselectAll(nil)
   }
+
+  /// For the test script.
+  var titles: [String] { sections.map { $0.kind == .section ? "\($0.title): \($0.children.map(\.title))" : $0.title } }
 
   // MARK: Outline
 
@@ -134,8 +173,10 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
     let stack = NSStackView(views: [text])
     stack.spacing = 6
     if node.kind != .section {
-      let image = NSImageView(image: node.tag?.dot() ?? NSImage(systemSymbolName: node.symbol, accessibilityDescription: nil) ?? NSImage())
+      let own = node.kind == .airDrop ? Self.finderIcon("SidebarAirDrop") : node.place?.path == "/Applications" ? Self.finderIcon("SidebarApplicationsFolder") : nil
+      let image = NSImageView(image: node.tag?.dot() ?? own ?? NSImage(systemSymbolName: node.symbol, accessibilityDescription: nil) ?? NSImage())
       image.widthAnchor.constraint(equalToConstant: 20).isActive = true
+      if node.isLocation { image.contentTintColor = .secondaryLabelColor }
       stack.insertArrangedSubview(image, at: 0)
       cell.imageView = image
     }
@@ -155,7 +196,13 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
   }
 
   func outlineViewSelectionDidChange(_ n: Notification) {
-    guard !syncing, let node = outline.item(atRow: outline.selectedRow) as? Node, let place = node.place else { return }
+    guard !syncing, let node = outline.item(atRow: outline.selectedRow) as? Node else { return }
+    if node.kind == .airDrop {
+      // Only Finder has an AirDrop window.
+      NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app/Contents/Applications/AirDrop.app"))
+      return sync()
+    }
+    guard let place = node.place else { return }
     browser?.activePane?.go(place)
     if let key = browser?.activePane?.fileView.keyView { view.window?.makeFirstResponder(key) }
   }
@@ -166,7 +213,7 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
 
   func menuNeedsUpdate(_ menu: NSMenu) {
     menu.removeAllItems()
-    guard let node = clicked, node.kind != .section else { return }
+    guard let node = clicked, node.kind != .section, node.kind != .airDrop else { return }
     func add(_ title: String, _ action: Selector) { menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self }
     add("Open in New Tab", #selector(openTab))
     if case .folder(let u)? = node.place {
@@ -202,10 +249,11 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
 
   func outlineView(_ o: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?, proposedChildIndex i: Int) -> NSDragOperation {
     let node = item as? Node
-    let between = node === sections.first && i > 0
+    let between = node === favorites && i >= 0
     if info.draggingPasteboard.string(forType: Self.rowType) != nil { return between ? .move : [] }
     if between, case .files? = Cargo.read(info.draggingPasteboard) { return .link }
     if node?.kind == .trash { return .move }
+    if node?.kind == .airDrop { return .copy }
     return i == NSOutlineViewDropOnItemIndex ? browser?.activePane?.dropOperation(info, into: node?.place?.folder) ?? [] : []
   }
 
@@ -219,13 +267,17 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
         FileOps.shared.trash(urls)
         return true
       }
+      if node?.kind == .airDrop {
+        NSSharingService(named: .sendViaAirDrop)?.perform(withItems: urls)
+        return true
+      }
       added = urls.filter(\.hasDirectoryPath).map(\.path)
     }
-    guard i > 0 else { return browser?.activePane?.drop(info, into: node?.place?.folder) ?? false }
+    guard node === favorites, i >= 0 else { return browser?.activePane?.drop(info, into: node?.place?.folder) ?? false }
     if added.isEmpty { return false }
-    // "Recents" is always first, and paths already listed move to the new spot.
+    // Paths already listed move to the new spot.
     var list = Prefs.favorites
-    let at = i - 1 - list.prefix(i - 1).filter(added.contains).count
+    let at = i - list.prefix(i).filter(added.contains).count
     list.removeAll(where: added.contains)
     list.insert(contentsOf: added, at: min(max(0, at), list.count))
     Prefs.favorites = list

@@ -14,7 +14,9 @@ Needs an Apple silicon Mac with macOS 26 or later. So far it has only been teste
 
 **The first time you open it, macOS blocks it**, because the app is not notarized by Apple. Go to System Settings › Privacy & Security, scroll down and click **Open Anyway**.
 
-rFinder then asks for **Full Disk Access**. Without it macOS asks folder by folder, the Trash can't be listed, and protected folders show no size. macOS may ask for these permissions again after an update.
+rFinder then asks for **Full Disk Access**. Without it macOS asks folder by folder, the Trash can't be listed, and protected folders show no size. Quit and reopen rFinder after allowing it. macOS may ask for these permissions again after an update.
+
+The sidebar starts as a copy of Finder's favorites, and its locations follow Finder's.
 
 ## Use it instead of Finder
 
@@ -23,12 +25,13 @@ rFinder › Settings (⌘,) › **Use rFinder instead of Finder**. It is off by 
 While it is on:
 
 - folders opened from other apps, and "Show in Finder", open in rFinder
-- rFinder starts at login and sits next to Finder in the Dock
-- clicking Finder in the Dock opens rFinder
+- clicking Finder in the Dock opens rFinder, and rFinder's own icon goes away, so there is only one
+- rFinder starts at login
 
 What macOS does not allow:
 
-- Finder's own icon stays first in the Dock. No app can remove or replace it.
+- Finder's icon can't be removed from the Dock or replaced, so it is the one that stays.
+- An app without a Dock icon has no menu bar and isn't in ⌘Tab. All commands are under ⋯ in the toolbar, shortcuts still work, and choosing Finder in ⌘Tab brings rFinder forward.
 - Finder keeps running, because it draws the desktop icons. A Finder window may flash before rFinder takes it over.
 - AirDrop windows stay in Finder.
 
@@ -65,7 +68,7 @@ Finder shows its first rows well before it is idle. rFinder's own time from clic
 ## Not like Finder (yet)
 
 - View and sort settings are global, not remembered per folder.
-- No AirDrop or Network entry in the sidebar; AirDrop works through Share.
+- No Shared, Network or All Tags entry in the sidebar, and cloud services have a plain cloud icon. AirDrop opens Finder's AirDrop window.
 - Password-protected archives can't be opened, and archives are read-only.
 - Folder sizes are skipped on network disks and for folders that are only in iCloud.
 - The accent is rust only while System Settings › Appearance uses the Multicolour accent (the default); folders and selections are always rust.
@@ -76,6 +79,8 @@ Needs Xcode and Rust (`brew install rust`).
 
     ./build.sh             # build/rFinder.app
     ./build.sh install     # also copies it to /Applications
+
+A build of your own has its own identifier, so its settings and permissions are separate from the Homebrew one's.
 
 - `engine/` is the Rust part: listing (`getattrlistbulk`), sorting, copy/move queue, archives (macOS's own libarchive), name index, rules, rename. `src/ffi.rs` is its C interface.
 - `app/` is a thin AppKit shell: windows, views, Quick Look, tags, drag and drop.

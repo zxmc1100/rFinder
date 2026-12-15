@@ -428,13 +428,16 @@ impl Listing {
     }
 }
 
-/// Index walks and folder sizes run here, at low priority, so they never hold up a sort.
-pub static BACKGROUND: LazyLock<rayon::ThreadPool> = LazyLock::new(|| {
+/// Threads that never hold up a sort.
+fn background(threads: usize) -> rayon::ThreadPool {
     let low_priority = |_| unsafe {
         libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0);
     };
-    rayon::ThreadPoolBuilder::new().start_handler(low_priority).build().expect("background threads")
-});
+    rayon::ThreadPoolBuilder::new().num_threads(threads).start_handler(low_priority).build().expect("background threads")
+}
+
+/// The index walk touches every file, so it gets few threads and folder sizes on screen come first.
+pub static INDEXING: LazyLock<rayon::ThreadPool> = LazyLock::new(|| background(2));
 
 /// Total size of everything below `dir`, staying on its volume. `stop` aborts early.
 pub fn tree_size(dir: &Path, stop: &(dyn Fn() -> bool + Sync)) -> u64 {
@@ -456,7 +459,9 @@ pub fn tree_size(dir: &Path, stop: &(dyn Fn() -> bool + Sync)) -> u64 {
         });
         total + subdirs.par_iter().map(|d| walk(d, dev, stop)).sum::<u64>()
     }
-    BACKGROUND.install(|| walk(dir, dev, stop))
+    // Its own threads: in a shared pool a small folder isn't done until the thread that waits for it finishes whatever
+    // part of a huge folder it picked up meanwhile.
+    background(4).install(|| walk(dir, dev, stop))
 }
 
 #[cfg(test)]

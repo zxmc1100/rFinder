@@ -6,6 +6,12 @@
   /// Drives the app from a text file (RF_SCRIPT) for end-to-end checks. Not in release builds.
   enum DevScript {
     static func start() {
+      // Who comes to the front, and when.
+      NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { n in
+        let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        print("FRONT \(Int(ProcessInfo.processInfo.systemUptime * 1000) - started) \(app?.localizedName ?? "-")")
+        fflush(stdout)
+      }
       _ = started
       guard let path = ProcessInfo.processInfo.environment["RF_SCRIPT"], let text = try? String(contentsOfFile: path, encoding: .utf8) else { return }
       // Leaves the real clipboard alone.
@@ -64,6 +70,12 @@
       case "editing":
         let t = NSApp.keyWindow?.firstResponder as? NSTextView
         print("EDITING \(t?.string ?? "-") selected=\(t?.selectedRange() ?? NSRange())")
+      case "sidebar": print("SIDEBAR \(window.sidebar.titles)")
+      case "policy": print("POLICY \(NSApp.activationPolicy() == .accessory ? "no Dock icon" : "Dock icon") active=\(NSApp.isActive) menubar=\(NSWorkspace.shared.menuBarOwningApplication?.localizedName ?? "-")")
+      case "cmd":
+        // A real ⌘-key press as the system delivers it, not a direct menu call.
+        let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: NSApp.keyWindow?.windowNumber ?? 0, context: nil, characters: arg, charactersIgnoringModifiers: arg, isARepeat: false, keyCode: 0)!
+        NSApp.sendEvent(e)
       case "windows":
         print("WINDOWS active=\(NSApp.isActive) \(AppDelegate.shared.windows.map { "\($0.activePane!.model.place.title): \($0.activePane!.selection.map(\.name))" })")
       case "access": print("ACCESS full=\(Access.full) goOn=\(Access.request())")

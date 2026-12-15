@@ -60,7 +60,7 @@ final class FolderModel {
   private var stop = StopFlag()
   private static let sizeQueue: OperationQueue = {
     let q = OperationQueue()
-    (q.maxConcurrentOperationCount, q.qualityOfService) = (2, .utility)
+    (q.maxConcurrentOperationCount, q.qualityOfService) = (3, .utility)
     return q
   }()
   private struct FolderSize {
@@ -281,7 +281,7 @@ enum SearchIndex {
     let roots = [home, "/Applications", "/System/Applications"] + (FileManager.default.fileExists(atPath: cloud) ? [cloud] : [])
     // Finder leaves the Library out of searches too.
     let skip = [home + "/Library"]
-    let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("app.rfinder.rFinder")
+    let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(Bundle.main.bundleIdentifier!)
     let file = caches.appendingPathComponent("names.index").path
     let announce = {
       DispatchQueue.main.async {

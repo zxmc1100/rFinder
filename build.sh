@@ -18,6 +18,10 @@ mkdir -p "$app/Contents/MacOS" "$res"
 xcrun swiftc -O -whole-module-optimization -swift-version 5 -target arm64-apple-macosx26.0 ${flags[@]+"${flags[@]}"} \
   -I engine/include -L engine/target/release -lrfengine -larchive app/*.swift -o "$app/Contents/MacOS/rFinder"
 cp app/Info.plist "$app/Contents/Info.plist"
+# macOS ties permissions and the login item to one signature per identifier, so a build signed by you and the released
+# one can't share theirs. Tests also keep their own settings this way.
+case "${1:-}" in release) ;; dev) suffix=dev ;; *) suffix=local ;; esac
+[[ -z "${suffix:-}" ]] || plutil -replace CFBundleIdentifier -string "io.github.zxmc1100.rFinder.$suffix" "$app/Contents/Info.plist"
 xcrun actool app/Assets.xcassets --compile "$res" --platform macosx --minimum-deployment-target 26.0 \
   --accent-color AccentColor --output-partial-info-plist build/partial.plist >/dev/null
 if [[ ! -f build/AppIcon.icns || scripts/icon.swift -nt build/AppIcon.icns ]]; then

@@ -3,7 +3,7 @@ import ServiceManagement
 
 /// Lets rFinder stand in for Finder, and puts everything back when turned off.
 /// macOS fixes Finder's icon as the first one in the Dock and Finder as the app that opens folders (macOS 27 refuses any
-/// change, with paramErr). So rFinder sits next to it in the Dock and takes over every window it opens.
+/// change, with paramErr). So rFinder hides its own icon and takes over every window Finder opens.
 enum Replacement {
   private static let finder = "com.apple.finder"
   private static let me = Bundle.main.bundleIdentifier!
@@ -47,30 +47,35 @@ enum Replacement {
     CFPreferencesSynchronize(any, user, host)
   }
 
-  /// Puts rFinder right after Finder; turning off puts its icon back where it was, or removes it.
+  /// One icon is enough: Finder's, which can't be removed and opens rFinder. Turning off puts a pinned rFinder icon back.
   private static func setDock(_ on: Bool) {
     let dock = "com.apple.dock" as CFString
     let key = "persistent-apps" as CFString
-    guard var tiles = CFPreferencesCopyAppValue(key, dock) as? [[String: Any]] else { return }
-    let old = tiles.firstIndex { ($0["tile-data"] as? [String: Any])?["bundle-identifier"] as? String == me }
-    if on ? old == 0 : old == nil { return }
-    let tile = old.map { tiles.remove(at: $0) } ?? [
-      "tile-type": "file-tile",
-      "tile-data": [
-        "bundle-identifier": me, "file-label": "rFinder",
-        "file-data": ["_CFURLString": Bundle.main.bundleURL.absoluteString, "_CFURLStringType": 15] as [String: Any],
-      ] as [String: Any],
-    ]
-    if on {
-      d.set(old, forKey: "previousDockIndex")
-      tiles.insert(tile, at: 0)
-    } else if let index = d.object(forKey: "previousDockIndex") as? Int {
-      tiles.insert(tile, at: min(index, tiles.count))
+    if var tiles = CFPreferencesCopyAppValue(key, dock) as? [[String: Any]] {
+      let old = tiles.firstIndex { ($0["tile-data"] as? [String: Any])?["bundle-identifier"] as? String == me }
+      if on, let old {
+        d.set(tiles.remove(at: old), forKey: "dockTile")
+        d.set(old, forKey: "dockIndex")
+      } else if !on, old == nil, let tile = d.dictionary(forKey: "dockTile") {
+        tiles.insert(tile, at: min(d.integer(forKey: "dockIndex"), tiles.count))
+        d.removeObject(forKey: "dockTile")
+      }
+      if tiles.contains(where: { ($0["tile-data"] as? [String: Any])?["bundle-identifier"] as? String == me }) != (old != nil) {
+        CFPreferencesSetAppValue(key, tiles as CFArray, dock)
+        CFPreferencesAppSynchronize(dock)
+        // The Dock reads its icons only when it starts; macOS starts it again at once.
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").forEach { kill($0.processIdentifier, SIGTERM) }
+      }
     }
-    CFPreferencesSetAppValue(key, tiles as CFArray, dock)
-    CFPreferencesAppSynchronize(dock)
-    // The Dock reads its icons only when it starts; macOS starts it again at once.
-    NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").forEach { kill($0.processIdentifier, SIGTERM) }
+    // Nil while `--restore-finder` runs, which has no windows.
+    guard let app = NSApp, app.isRunning else { return }
+    let window = app.keyWindow
+    app.setActivationPolicy(on ? .accessory : .regular)
+    // macOS puts the app in the background when its kind changes.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+      app.activate()
+      window?.makeKeyAndOrderFront(nil)
+    }
   }
 
   /// Without this permission Finder windows stay where they are. Asking blocks, so it stays off the main thread.
@@ -111,9 +116,19 @@ enum Replacement {
         return
       }
       if leaveAlone { return }
+      // rFinder has no icon of its own in ⌘Tab either. So when Finder comes forward without a click (that would be the
+      // desktop) and opens nothing, rFinder's windows on this desktop come forward instead.
+      let clicked = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseUp) < 0.5
+      var ticks = 0
       seen = []
       look()
-      let t = Timer(timeInterval: 0.2, repeats: true) { _ in look() }
+      let t = Timer(timeInterval: 0.2, repeats: true) { _ in
+        look()
+        ticks += 1
+        if ticks == 3, !clicked, seen.isEmpty,
+          AppDelegate.shared.windows.contains(where: { $0.window?.isVisible == true && $0.window?.isOnActiveSpace == true })
+        { comeForward() }
+      }
       t.tolerance = 0.1
       RunLoop.main.add(t, forMode: .common)
       timer = t

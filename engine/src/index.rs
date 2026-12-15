@@ -1,7 +1,7 @@
 //! In-memory filename index: instant search, kept fresh by FSEvents.
 
 use crate::collate::fold;
-use crate::list::{BACKGROUND, DATALESS, DIR, HIDDEN, scan};
+use crate::list::{DATALESS, DIR, HIDDEN, INDEXING, scan};
 use rayon::prelude::*;
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -81,7 +81,7 @@ fn walk(root: PathBuf, skip: &[PathBuf]) -> HashMap<Box<str>, Names> {
         }
         found.lock().unwrap_or_else(|e| e.into_inner()).insert(dir.to_string_lossy().into(), names);
     }
-    BACKGROUND.scope(|s| visit(s, root, skip, &found));
+    INDEXING.scope(|s| visit(s, root, skip, &found));
     found.into_inner().unwrap_or_else(|e| e.into_inner())
 }
 

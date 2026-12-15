@@ -14,9 +14,9 @@ enum Access {
     return !(protected + ["Library", "Pictures", "Music", "Movies"].map { home + "/" + $0 }).contains { $0 == path || $0.hasPrefix(below) }
   }
 
-  /// Only an app with Full Disk Access can open this file, and trying doesn't make macOS ask.
+  /// Only an app with Full Disk Access can open this file, and trying doesn't make macOS ask. (macOS 27 has no such file per user.)
   static let full: Bool = {
-    let file = Darwin.open(NSHomeDirectory() + "/Library/Application Support/com.apple.TCC/TCC.db", O_RDONLY)
+    let file = Darwin.open("/Library/Application Support/com.apple.TCC/TCC.db", O_RDONLY)
     if file >= 0 { close(file) }
     return file >= 0
   }()
@@ -50,6 +50,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
   func applicationWillFinishLaunching(_ n: Notification) {
     UserDefaults.standard.register(defaults: ["statusBar": true, "pathBar": true, "folderSizes": true, "viewMode": ViewMode.list.rawValue])
     NSApp.mainMenu = Menus.main()
+    // The first time, the sidebar starts as a copy of Finder's.
+    if UserDefaults.standard.stringArray(forKey: "favorites") == nil {
+      let finder = FinderSidebar.favorites()
+      if !finder.isEmpty { Prefs.favorites = finder }
+    }
   }
 
   func applicationDidFinishLaunching(_ n: Notification) {
@@ -58,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     let atLogin = event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == keyAELaunchedAsLogInItem
     if !scripted && !atLogin { NSApp.activate() }
     let decided = Access.full || (!scripted && (atLogin || Access.request()))
-    // Like Finder, it waits in the Dock after login.
+    // Like Finder, it opens no window after login.
     if !openedSomething && !atLogin { newWindow(nil) }
     _ = RulesStore.shared
     Replacement.watch()

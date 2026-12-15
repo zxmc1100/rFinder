@@ -256,12 +256,13 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
     model.reload()
   }
 
-  @objc func goBack(_ sender: Any?) { travel(&backward, &forward) }
-  @objc func goForward(_ sender: Any?) { travel(&forward, &backward) }
+  @objc func goBack(_ sender: Any?) { travel(\.backward, \.forward) }
+  @objc func goForward(_ sender: Any?) { travel(\.forward, \.backward) }
 
-  private func travel(_ from: inout [Visit], _ to: inout [Visit]) {
-    guard let visit = from.popLast() else { return }
-    if case .search = model.place {} else { to.append(Visit(place: model.place, selected: selectedPaths)) }
+  /// Key paths, not inout: opening the place makes the window read both lists, which Swift stops the app for during inout access.
+  private func travel(_ from: ReferenceWritableKeyPath<PaneController, [Visit]>, _ to: ReferenceWritableKeyPath<PaneController, [Visit]>) {
+    guard let visit = self[keyPath: from].popLast() else { return }
+    if case .search = model.place {} else { self[keyPath: to].append(Visit(place: model.place, selected: selectedPaths)) }
     endSearchUI()
     open(visit.place, visit.selected)
   }
