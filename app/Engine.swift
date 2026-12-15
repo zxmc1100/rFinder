@@ -211,12 +211,12 @@ final class Listing: @unchecked Sendable {
     switch place {
     case .folder(let u):
       let own = rf_list(u.path, &error)
-      let elsewhere = own != nil && u.path == Trash.home ? Trash.items(Trash.others) : []
+      let elsewhere = own != nil && u.path == Trash.home ? Trash.elsewhere() : []
       if elsewhere.isEmpty {
         handle = own
       } else {
         rf_listing_free(own)
-        handle = rf_list_paths(Engine.json(Trash.items([u.path]) + elsewhere))
+        handle = rf_list_paths(Engine.json(Trash.items(u.path) + elsewhere))
       }
     case .archive(let u, let inner):
       archive = u

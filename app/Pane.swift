@@ -495,6 +495,37 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
     items.prefix(10).forEach { InfoPanel.show($0.url) }
   }
 
+  @objc func rotateLeft(_ sender: Any?) { QuickActions.rotate(selectedURLs, right: false) }
+  @objc func rotateRight(_ sender: Any?) { QuickActions.rotate(selectedURLs, right: true) }
+  @objc func createPDF(_ sender: Any?) { QuickActions.makePDF(selectedURLs) { [weak self] in self?.selectLater($0) } }
+  @objc func convertImage(_ sender: Any?) {
+    let urls = selectedURLs
+    guard let how = QuickActions.askConversion(urls.count) else { return }
+    QuickActions.convert(urls, how) { [weak self] in self?.selectLater($0) }
+  }
+  @objc func runWorkflow(_ sender: NSMenuItem) { (sender.representedObject as? URL).map { QuickActions.run($0, on: selectedURLs) } }
+
+  private func quickActions(_ items: [Item]) -> [NSMenuItem] {
+    func item(_ title: String, _ action: Selector, _ symbol: String) -> NSMenuItem {
+      let m = NSMenuItem(title: title, action: action, keyEquivalent: "")
+      m.target = self
+      m.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+      return m
+    }
+    let images = items.allSatisfy(QuickActions.isImage)
+    var all: [NSMenuItem] = []
+    if items.allSatisfy({ QuickActions.isImage($0) || QuickActions.isPDF($0) }) {
+      all += [item("Rotate Left", #selector(rotateLeft), "rotate.left"), item("Rotate Right", #selector(rotateRight), "rotate.right")]
+      if images || items.count > 1 { all.append(item("Create PDF", #selector(createPDF), "doc.richtext")) }
+      if images { all.append(item("Convert Image…", #selector(convertImage), "photo")) }
+    }
+    return all + QuickActions.workflows(for: items).map { w in
+      let m = item(w.title, #selector(runWorkflow), "gearshape")
+      m.representedObject = w.file
+      return m
+    }
+  }
+
   @objc func extractHere(_ sender: Any?) {
     for item in selection where item.isArchive {
       FileOps.shared.extract(item.url, to: item.url.deletingLastPathComponent()) { [weak self] in self?.selectLater($0) }
@@ -667,6 +698,11 @@ final class PaneController: NSViewController, NSMenuItemValidation, QLPreviewPan
     let row = NSMenuItem()
     row.view = TagRow(self, Set(Tag.read(first.path).map(\.name)))
     menu.addItem(row)
+    let quick = inTrash ? [] : quickActions(items)
+    if !quick.isEmpty {
+      menu.addItem(.separator())
+      submenu("Quick Actions", quick)
+    }
     return menu
   }
 

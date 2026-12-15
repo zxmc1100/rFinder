@@ -69,7 +69,8 @@ Finder shows its first rows well before it is idle. rFinder's own time from clic
 - View and sort settings are global, not remembered per folder.
 - No Shared or Network entry in the sidebar. AirDrop opens Finder's AirDrop window.
 - Recents and tags come from Spotlight, so folders excluded there don't show up.
-- The Trash shows this Mac, external disks and iCloud, but not what OneDrive, Google Drive and similar services deleted. For items deleted from iCloud, Put Back asks where to.
+- The Trash shows what OneDrive, Google Drive and similar services deleted only while that service is running.
+- Quick Actions has rotate, convert, create PDF and your Automator actions, but not Markup, Remove Background or actions that come with other apps.
 - Password-protected archives can't be opened, and archives are read-only.
 - Folder sizes are skipped on network disks and for folders that are only in iCloud.
 - The accent is rust only while System Settings › Appearance uses the Multicolour accent (the default); folders and selections are always rust.

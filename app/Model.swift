@@ -165,11 +165,11 @@ final class FolderModel {
     }
     // FSEvents reports real paths, while the folder may have been reached through a link.
     let real = root.path.withCString { realpath($0, nil) }.map { p in defer { free(p) }; return String(cString: p) } ?? root.path
-    let trashes = root.path == Trash.home ? Trash.others : []
-    watcher = Watcher([real] + trashes, latency: 0.2) { [weak self] paths, rescan in
+    let isTrash = root.path == Trash.home
+    watcher = Watcher([real] + (isTrash ? Trash.watched : []), latency: 0.2) { [weak self] paths, rescan in
       guard let self else { return }
       self.sizesChanged(below: paths.map { real == root.path ? $0 : root.path + $0.dropFirst(real.count) })
-      if rescan || paths.contains(where: { $0 == real || trashes.contains($0) }) { self.reload() }
+      if rescan || paths.contains(where: { $0 == real || isTrash && Trash.isRoot($0) }) { self.reload() }
       for (path, _) in self.expanded where real == root.path && paths.contains(path) {
         let gone = !FileManager.default.fileExists(atPath: path)
         if gone { self.expanded[path] = nil } else { self.refreshExpanded(path) }

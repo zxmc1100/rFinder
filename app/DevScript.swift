@@ -2,6 +2,7 @@
   import AppKit
   import RFEngine
   import ServiceManagement
+  import UniformTypeIdentifiers
 
   /// Drives the app from a text file (RF_SCRIPT) for end-to-end checks. Not in release builds.
   enum DevScript {
@@ -77,6 +78,10 @@
         print("MENU \(titles(pane.contextMenu()))")
       case "board":
         print("BOARD \((Cargo.board.pasteboardItems ?? []).map { i in i.types.map { "\($0.rawValue)=\($0 == .fileURL || $0 == .string ? i.string(forType: $0)! : "\(i.data(forType: $0)!.count) bytes")" } })")
+      case "convert":
+        let p = arg.split(separator: " ")
+        QuickActions.convert(pane.selection.map(\.url), .init(type: UTType(String(p[0]))!, side: Int(p[1]), keepsDetails: p[2] == "1")) { print("CONVERTED \($0.map(\.lastPathComponent))") }
+      case "workflow": QuickActions.run(URL(fileURLWithPath: arg), on: pane.selection.map(\.url))
       case "putback": FileOps.shared.putBack(pane.selection.map(\.url))
       case "click": window.sidebar.click(arg)
       case "sidebar": print("SIDEBAR \(window.sidebar.titles)")

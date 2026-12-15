@@ -244,9 +244,15 @@ final class FileOps: ObservableObject {
     submit(Request(op: "delete", paths: urls.map(\.path)), "Deleting \(what)") { _ in }
   }
 
-  /// Items without a known place (iCloud notes it in a way only Apple can read) go where the user says.
   func putBack(_ urls: [URL]) {
-    let known = Trash.origins(urls)
+    DispatchQueue.global(qos: .userInitiated).async {
+      let known = Trash.origins(urls)
+      DispatchQueue.main.async { RunLoop.main.perform { self.putBack(urls, known) } }
+    }
+  }
+
+  /// Items without a known place go where the user says.
+  private func putBack(_ urls: [URL], _ known: [URL: URL]) {
     var pairs = urls.compactMap { url in known[url].map { (url, $0) } }
     let lost = urls.filter { known[$0] == nil }
     if !lost.isEmpty {
@@ -267,7 +273,7 @@ final class FileOps: ObservableObject {
     guard (try? FileManager.default.contentsOfDirectory(atPath: Trash.home)) != nil else {
       return Self.report("rFinder can’t open the Trash.", ["It needs Full Disk Access in System Settings › Privacy & Security. " + Access.help])
     }
-    let files = Trash.items([Trash.home] + Trash.others)
+    let files = Trash.items(Trash.home) + Trash.elsewhere()
     guard !files.isEmpty, Self.confirm("Are you sure you want to permanently erase the items in the Trash?", "You can’t undo this action.", "Empty Trash") else { return }
     submit(Request(op: "delete", paths: files), "Emptying the Trash") { _ in }
   }
@@ -394,7 +400,7 @@ final class FileOps: ObservableObject {
     submit(Request(op: "move", pairs: pairs.map { [$1.path, $0.path] }, verify: false), "Putting back \(Format.count(pairs.count))") { _ in }
   }
 
-  private func registerCreated(_ urls: [URL], _ name: String) {
+  func registerCreated(_ urls: [URL], _ name: String) {
     undo.registerUndo(withTarget: self) { ops in
       let (moved, failed) = Self.trashNow(urls.filter(Self.exists))
       if !moved.isEmpty { ops.registerMove(moved, name) }
