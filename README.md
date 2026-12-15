@@ -12,9 +12,7 @@ Or download the zip from [Releases](https://github.com/zxmc1100/rFinder/releases
 
 Needs an Apple silicon Mac with macOS 26 or later. So far it has only been tested on macOS 27.3.
 
-**The first time you open it, macOS blocks it**, because the app is not notarized by Apple. Go to System Settings › Privacy & Security, scroll down and click **Open Anyway**.
-
-rFinder then asks for **Full Disk Access**. Without it macOS asks folder by folder, the Trash can't be listed, and protected folders show no size. Quit and reopen rFinder after allowing it. All releases since 0.1.3 are signed with the same key, so macOS should keep the permission after an update. If the switch is on and rFinder still asks, remove rFinder from the list with **–** and add it again with **+**.
+The first time you open it, rFinder asks for **Full Disk Access**. Without it macOS asks folder by folder, the Trash can't be listed, and protected folders show no size. Quit and reopen rFinder after allowing it. macOS should keep the permission after an update. Version 0.1.7 is the exception, because it was the first one signed with an Apple certificate: if the switch is on and rFinder still asks, remove rFinder from the list with **–** and add it again with **+**.
 
 The sidebar starts as a copy of Finder's favorites, and its locations follow Finder's.
 

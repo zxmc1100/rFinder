@@ -2,7 +2,7 @@
 # Builds build/rFinder.app.
 #   ./build.sh install   also copies it to /Applications
 #   ./build.sh dev       adds the scripted test hooks (build/dev/rFinder.app)
-#   ./build.sh release   makes build/rFinder-VERSION.zip, signed with the release key
+#   ./build.sh release   makes build/rFinder-VERSION.zip, signed and notarized (needs homebrew-tap next to this folder)
 set -euo pipefail
 cd "$(dirname "$0")"
 app=build/rFinder.app
@@ -26,25 +26,13 @@ xcrun actool app/Assets.xcassets app/AppIcon.icon --compile "$res" --platform ma
   --app-icon AppIcon --accent-color AccentColor --output-partial-info-plist build/partial.plist >/dev/null
 cp LICENSE THIRD-PARTY-LICENSES.txt "$res/"
 # A real identity keeps macOS folder permissions across rebuilds; ad-hoc signing asks again every time.
-# Releases use a key of their own, which names nobody. It must stay the same: macOS drops the permissions people gave
-# rFinder when it changes.
-if [[ "${1:-}" == release ]]; then
-  keychain="$HOME/Library/Keychains/rfinder-release.keychain-db"
-  security unlock-keychain -p "$(security find-generic-password -s rfinder-release -w)" "$keychain"
-  identity=$(security find-identity -p codesigning "$keychain" | awk '/"rFinder"/ {print $2; exit}')
-  codesign --force --keychain "$keychain" --sign "${identity:?no release key}" "$app"
-else
-  identity=$(security find-identity -v -p codesigning | awk 'NR==1 && /\)/ {print $2}')
-  codesign --force --sign "${identity:--}" "$app"
-fi
+# Releases are signed with the Developer ID certificate and checked by Apple. Keep to it: macOS drops the permissions
+# people gave rFinder when the signer changes.
+if [[ "${1:-}" == release ]]; then exec ../homebrew-tap/package.sh "$app" rfinder app/rFinder.entitlements; fi
+identity=$(security find-identity -v -p codesigning | awk '/"Apple Development/ {print $2; exit}')
+codesign --force --sign "${identity:--}" "$app"
 echo "Built $app"
 if [[ "${1:-}" == install ]]; then
   ditto "$app" /Applications/rFinder.app
   echo "Installed /Applications/rFinder.app"
-fi
-if [[ "${1:-}" == release ]]; then
-  zip="build/rFinder-$(plutil -extract CFBundleShortVersionString raw app/Info.plist).zip"
-  rm -f "$zip"
-  ditto -c -k --norsrc --noextattr --keepParent "$app" "$zip"
-  shasum -a 256 "$zip"
 fi
