@@ -167,6 +167,13 @@ struct Tag: Hashable {
     }
   }
 
+  /// The standard tags and then every other one in use. Blocks: it asks Spotlight and reads each file it names.
+  static func all() -> [Tag] {
+    let used = Dictionary(Listing.spotlight("kMDItemUserTags == \"*\"").flatMap(read).map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
+    let others = used.values.filter { tag in !tag.name.isEmpty && !standard.contains { $0.name == tag.name } }
+    return standard + others.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+  }
+
   private static let queue = DispatchQueue(label: "rfinder.tags", qos: .userInitiated, attributes: .concurrent)
   private static var known: [String: [Tag]] = [:]
 

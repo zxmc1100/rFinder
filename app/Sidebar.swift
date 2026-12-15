@@ -3,11 +3,13 @@ import AppKit
 /// Finder's sidebar: Recents, Favorites, Locations, Tags.
 final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
   private final class Node {
-    enum Kind { case section, place, tag, trash, airDrop }
+    enum Kind { case section, place, tag, allTags, trash, airDrop }
     let title: String
     let kind: Kind
     var place: Place?
     var symbol = "folder"
+    /// Takes the place of the symbol.
+    var image: NSImage?
     var tag: Tag?
     var ejectable = false
     var isLocation = false
@@ -22,6 +24,8 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
   private var sections: [Node] = []
   private var favorites = Node("Favorites", .section)
   private var syncing = false
+  /// Filled by "All Tags…".
+  private var allTags: [Tag]?
   private static let rowType = NSPasteboard.PasteboardType("app.rfinder.favorite")
 
   override func loadView() {
@@ -83,7 +87,9 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
     let recents = Node("Recents", .place, .recents, symbol: "clock")
     favorites = Node("Favorites", .section)
     favorites.children = Prefs.favorites.filter(fm.fileExists(atPath:)).map {
-      Node(fm.displayName(atPath: $0), .place, .folder(URL(fileURLWithPath: $0)), symbol: Self.symbol($0))
+      let node = Node(fm.displayName(atPath: $0), .place, .folder(URL(fileURLWithPath: $0)), symbol: Self.symbol($0))
+      if $0 == "/Applications" { node.image = Self.finderIcon("SidebarApplicationsFolder") }
+      return node
     }
     let drive = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Mobile Documents/com~apple~CloudDocs")
     let icloud = fm.fileExists(atPath: drive.path) ? Node("iCloud Drive", .place, .folder(drive), symbol: "icloud") : nil
@@ -104,7 +110,10 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
     for entry in finder {
       switch entry.url.absoluteString {
       case "x-apple-finder:icloud": icloud.map { locations.children.insert($0, at: 0) }
-      case "nwnode://domain-AirDrop": locations.children.append(Node("AirDrop", .airDrop, symbol: "dot.radiowaves.left.and.right"))
+      case "nwnode://domain-AirDrop":
+        let node = Node("AirDrop", .airDrop, symbol: "dot.radiowaves.left.and.right")
+        node.image = Self.finderIcon("SidebarAirDrop")
+        locations.children.append(node)
       case "x-finder:Trash": locations.children.append(trash)
       case _ where entry.url.isFileURL && entry.url.hasDirectoryPath:
         let path = entry.url.path
@@ -113,7 +122,9 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
         } else if path.contains("/Library/CloudStorage/") {
           // "OneDrive-Company" is how the folder is called; Finder shows the service.
           let name = entry.name == entry.url.lastPathComponent ? String(entry.name.prefix { $0 != "-" }) : entry.name
-          locations.children.append(Node(name, .place, .folder(entry.url), symbol: "cloud"))
+          let node = Node(name, .place, .folder(entry.url), symbol: "cloud")
+          node.image = entry.provider.flatMap(FinderSidebar.logo)
+          locations.children.append(node)
         } else {
           locations.children.append(Node(fm.displayName(atPath: path), .place, .folder(entry.url), symbol: Self.symbol(path)))
         }
@@ -127,11 +138,12 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
     if let icloud, !locations.children.contains(where: { $0 === icloud }) { cloud.children = [icloud] }
     for node in locations.children { node.isLocation = true }
     let tags = Node("Tags", .section)
-    tags.children = Tag.standard.map { tag in
+    tags.children = (allTags ?? Tag.standard).map { tag in
       let n = Node(tag.name, .tag, .tag(tag.name))
       n.tag = tag
       return n
     }
+    if allTags == nil { tags.children.append(Node("All Tags…", .allTags, symbol: "circlebadge.2")) }
     syncing = true
     sections = [recents, favorites] + [cloud, locations, tags].filter { !$0.children.isEmpty }
     outline.reloadData()
@@ -153,6 +165,10 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
   }
 
   /// For the test script.
+  func click(_ title: String) {
+    let row = (0..<outline.numberOfRows).first { (outline.item(atRow: $0) as? Node)?.title == title }
+    if let row { outline.selectRowIndexes([row], byExtendingSelection: false) }
+  }
   var titles: [String] { sections.map { $0.kind == .section ? "\($0.title): \($0.children.map(\.title))" : $0.title } }
 
   // MARK: Outline
@@ -173,10 +189,9 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
     let stack = NSStackView(views: [text])
     stack.spacing = 6
     if node.kind != .section {
-      let own = node.kind == .airDrop ? Self.finderIcon("SidebarAirDrop") : node.place?.path == "/Applications" ? Self.finderIcon("SidebarApplicationsFolder") : nil
-      let image = NSImageView(image: node.tag?.dot() ?? own ?? NSImage(systemSymbolName: node.symbol, accessibilityDescription: nil) ?? NSImage())
+      let image = NSImageView(image: node.tag?.dot() ?? node.image ?? NSImage(systemSymbolName: node.symbol, accessibilityDescription: nil) ?? NSImage())
       image.widthAnchor.constraint(equalToConstant: 20).isActive = true
-      if node.isLocation { image.contentTintColor = .secondaryLabelColor }
+      if node.isLocation || node.kind == .allTags { image.contentTintColor = .secondaryLabelColor }
       stack.insertArrangedSubview(image, at: 0)
       cell.imageView = image
     }
@@ -188,6 +203,16 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
     }
     stack.translatesAutoresizingMaskIntoConstraints = false
     cell.addSubview(stack)
+    if favorites.children.contains(where: { $0 === node }), let path = node.place?.path, FinderSidebar.isInCloud(path) {
+      let badge = NSImageView(image: NSImage(systemSymbolName: "icloud", accessibilityDescription: "In iCloud Drive")!)
+      badge.contentTintColor = .tertiaryLabelColor
+      badge.translatesAutoresizingMaskIntoConstraints = false
+      cell.addSubview(badge)
+      NSLayoutConstraint.activate([
+        badge.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4), badge.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+        stack.trailingAnchor.constraint(lessThanOrEqualTo: badge.leadingAnchor, constant: -4),
+      ])
+    }
     NSLayoutConstraint.activate([
       stack.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2), stack.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor, constant: -4),
       stack.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
@@ -202,6 +227,16 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
       NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app/Contents/Applications/AirDrop.app"))
       return sync()
     }
+    if node.kind == .allTags {
+      DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        let tags = Tag.all()
+        DispatchQueue.main.async {
+          self?.allTags = tags
+          self?.rebuild()
+        }
+      }
+      return sync()
+    }
     guard let place = node.place else { return }
     browser?.activePane?.go(place)
     if let key = browser?.activePane?.fileView.keyView { view.window?.makeFirstResponder(key) }
@@ -213,7 +248,7 @@ final class SidebarController: NSViewController, NSOutlineViewDataSource, NSOutl
 
   func menuNeedsUpdate(_ menu: NSMenu) {
     menu.removeAllItems()
-    guard let node = clicked, node.kind != .section, node.kind != .airDrop else { return }
+    guard let node = clicked, node.kind != .section, node.kind != .airDrop, node.kind != .allTags else { return }
     func add(_ title: String, _ action: Selector) { menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self }
     add("Open in New Tab", #selector(openTab))
     if case .folder(let u)? = node.place {

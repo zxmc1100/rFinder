@@ -70,6 +70,7 @@
       case "editing":
         let t = NSApp.keyWindow?.firstResponder as? NSTextView
         print("EDITING \(t?.string ?? "-") selected=\(t?.selectedRange() ?? NSRange())")
+      case "click": window.sidebar.click(arg)
       case "sidebar": print("SIDEBAR \(window.sidebar.titles)")
       case "policy": print("POLICY \(NSApp.activationPolicy() == .accessory ? "no Dock icon" : "Dock icon") active=\(NSApp.isActive) menubar=\(NSWorkspace.shared.menuBarOwningApplication?.localizedName ?? "-")")
       case "cmd":

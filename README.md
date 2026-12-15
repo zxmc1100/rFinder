@@ -68,7 +68,8 @@ Finder shows its first rows well before it is idle. rFinder's own time from clic
 ## Not like Finder (yet)
 
 - View and sort settings are global, not remembered per folder.
-- No Shared, Network or All Tags entry in the sidebar, and cloud services have a plain cloud icon. AirDrop opens Finder's AirDrop window.
+- No Shared or Network entry in the sidebar. AirDrop opens Finder's AirDrop window.
+- Recents and tags come from Spotlight, so folders excluded there don't show up.
 - Password-protected archives can't be opened, and archives are read-only.
 - Folder sizes are skipped on network disks and for folders that are only in iCloud.
 - The accent is rust only while System Settings › Appearance uses the Multicolour accent (the default); folders and selections are always rust.

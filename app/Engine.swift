@@ -225,7 +225,7 @@ final class Listing: @unchecked Sendable {
     return .failure(Engine.decode(EngineError.self, error) ?? EngineError(message: "The folder can’t be opened."))
   }
 
-  private static func spotlight(_ query: String) -> [String] {
+  static func spotlight(_ query: String) -> [String] {
     let p = Process()
     let out = Pipe()
     p.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
